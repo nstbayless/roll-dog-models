@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.log
+.claude/settings.local.json
+# downloaded model packs (third-party; re-download) and generated meshes (rebuild with tools/minis/build.py)
+models/kaykit/
+models/quaternius/
+models/halo/
+models/misc/
+models/original/*.ply
+models/original/*.stl
+models/original/impostors/
+models/original/.feedback_done.lock
+models/original/*.pal.npz
+models/original/*.schemes.npz
+# generated previews (re-rendered by build.py / schemes.py --render)
+models/original/previews/
+models/original/*.png

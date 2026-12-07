@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free TTRPG 3D Models</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a game master's field guide — confident, practical, a little flavourful
+   IDEA: a dice tray of miniatures — velvet ground, each model on its own lit plinth card
+   PICTURE: the live, rotating, animated models themselves fill the first screen
+   COLOUR and TYPE: oxblood velvet ground, parchment cards, verdigris accent; Cinzel titles + Spectral body
+   LAYOUT: short title, filter row, grid of model cards, then licence notes + sources */
+:root{color-scheme:light dark;
+ --bg:light-dark(#5a1d2b,#24090f);--bg2:light-dark(#6b2534,#33101a);
+ --card:light-dark(#f3ead8,#2c2226);--ink:light-dark(#2a1a14,#efe4cf);--muted:light-dark(#6d5a4c,#bfae98);
+ --on:#f6ecdc;--acc:light-dark(#127a70,#3cc4b3);--plinth:light-dark(#e3d5bb,#1d1518);--line:light-dark(#d6c6a8,#4a3a3e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--on);font:17px/1.55 Spectral,Georgia,serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:Cinzel,Georgia,serif;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}
+h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:.5em}
+h3{font-size:19px}
+.lede{max-width:68ch;margin:.7em 0 0;color:#e9d9c6}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.filters button{font:600 16px Spectral,serif;min-height:44px;padding:0 18px;border-radius:22px;border:1.5px solid #e9d9c680;background:transparent;color:var(--on);cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--on);color:#4a1522;border-color:var(--on)}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:18px;margin-top:26px}
+.card{background:var(--card);color:var(--ink);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 10px 30px #0005}
+.card[hidden]{display:none}
+model-viewer{width:100%;height:300px;background:radial-gradient(ellipse at 50% 85%,var(--plinth) 0 38%,transparent 39%),radial-gradient(circle at 50% 30%,light-dark(#fffaf0,#3a2c31),var(--card) 70%);--poster-color:transparent}
+.meta{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1;border-top:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tag{font-size:13px;padding:2px 9px;border-radius:10px;background:var(--acc);color:#fff;white-space:nowrap}
+.src{font-size:14px;color:var(--muted)}
+.src a{color:var(--acc)}
+select{font:16px Spectral,serif;min-height:44px;width:100%;border-radius:8px;border:1px solid var(--line);background:var(--plinth);color:var(--ink);padding:0 10px;margin-top:auto}
+.prog{position:absolute;left:0;right:0;bottom:0;height:3px}
+.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
+.notes{background:var(--card);color:var(--ink)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px 48px}
+.notes p,.notes li{max-width:70ch}
+.notes a{color:var(--acc)}
+.notes ul{padding-left:1.2em;margin:.4em 0}
+.notes li{margin:.35em 0}
+.warn{border-left:4px solid #b3263e;padding:4px 0 4px 14px;margin:0 0 14px}
+.small{font-size:14px;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.prog i{transition:none}}
+</style>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.0.0/dist/model-viewer.min.js"></script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+ <h1>Free 3D minis for a TTRPG app</h1>
+ <p class="lede">Fourteen real models you can ship today. Every one is CC0, so you can use it commercially without credit. Drag to orbit, and use the menu to switch animations. Most packs are rigged glTF, which drops straight into three.js, Babylon, Godot or Unity.</p>
+ <div class="filters" role="group" aria-label="Filter models">
+  <button data-f="all" aria-pressed="true">All 14</button>
+  <button data-f="hero" aria-pressed="false">Heroes</button>
+  <button data-f="monster" aria-pressed="false">Monsters</button>
+  <button data-f="scifi" aria-pressed="false">Sci-fi</button>
+ </div>
+ <div class="grid" id="grid"></div>
+</div></header>
+
+<section class="band notes"><div class="wrap cols">
+ <div>
+  <h2>Halo-style characters</h2>
+  <p class="warn"><b>Master Chief, the Spartans, UNSC Marines and the Covenant belong to Microsoft.</b> No free model of them carries a licence you can ship. Fan rips and fan sculpts on Sketchfab or Thingiverse may be tolerated for personal, non-commercial use under Microsoft's <a href="https://www.xbox.com/en-US/developers/rules">Game Content Usage Rules</a>. Those rules forbid monetisation, require a notice, and can be revoked at any time. They are fine for your own game night, but not for an app you distribute.</p>
+  <p>The safer path is a <i>Halo-style</i> look: a generic armoured soldier with a visored helmet, chunky plates and an assault rifle. The Quaternius Astronaut and Robot above are a start. For more:</p>
+  <ul>
+   <li><b>Quaternius</b> sci-fi packs (Sci-Fi Essentials, Ultimate Space Kit, Toon Shooter, mechs). All are CC0, with the more detailed models on <a href="https://quaternius.com">quaternius.com</a>.</li>
+   <li><b>Quaternius Universal Base Characters</b> with modular outfits. This is a CC0 rigged body you can dress, and it suits custom armour kits. <a href="https://quaternius.com/packs/universalbasecharacters.html">Pack page</a>.</li>
+   <li><b>Poly Pizza</b> lists "soldier", "mech" and "alien" results. Filter for CC0 and skip CC-BY unless you will show credits. <a href="https://poly.pizza">poly.pizza</a>.</li>
+   <li><b>Paid but cheap.</b> Generic "space trooper" and power-armour models on <a href="https://www.cgtrader.com/3d-models/character/sci-fi-character/heavy-space-trooper">CGTrader</a> come with royalty-free licences.</li>
+  </ul>
+ </div>
+ <div>
+  <h2>Where to get more</h2>
+  <ul>
+   <li><b>KayKit</b> (Kay Lousberg), CC0. Adventurers, Skeletons and a 100+ clip animation pack that is shared across characters. The best match for a tabletop look. <a href="https://kaylousberg.itch.io/kaykit-adventurers">itch.io</a> · <a href="https://github.com/KayKit-Game-Assets">GitHub</a></li>
+   <li><b>Quaternius</b>, CC0. The Ultimate Monsters pack has about 50 animated monsters, and there are RPG characters and animated animals too. <a href="https://quaternius.com">quaternius.com</a> · <a href="https://opengameart.org/content/lowpoly-animated-monsters">OpenGameArt</a></li>
+   <li><b>Kenney</b>, CC0. Mini Characters and Mini Dungeon are tiny, chibi-style pieces. <a href="https://kenney.nl/assets/mini-characters">kenney.nl</a></li>
+   <li><b>OpenGameArt</b>, mixed licences. One CC0 pack has 56 static RPG monsters. <a href="https://opengameart.org/node/167827">pack</a></li>
+   <li><b>Free goblins</b>, CC0 but with a no-resale clause: <a href="https://standout7.itch.io/goblin-lowpoly-assets">LOWPO Goblin Assets</a>.</li>
+   <li><b>3D-printing STLs</b> (Thingiverse, Printables, MyMiniFactory). These are high-detail sculpts, but they are unrigged, very heavy and usually personal-use only.</li>
+  </ul>
+  <p class="small">Licences were checked on each pack's page in December 2026. Check them again before you ship. The models here are hosted in this page; originals are linked on each card.</p>
+ </div>
+</div></section>
+
+<script>
+{
+const KK='kaykit/', QU='quaternius/';
+const M=[
+ ['Knight',KK+'Knight.glb','hero','KayKit Adventurers','https://kaylousberg.itch.io/kaykit-adventurers'],
+ ['Barbarian',KK+'Barbarian.glb','hero','KayKit Adventurers','https://kaylousberg.itch.io/kaykit-adventurers'],
+ ['Mage',KK+'Mage.glb','hero','KayKit Adventurers','https://kaylousberg.itch.io/kaykit-adventurers'],
+ ['Rogue (hooded)',KK+'Rogue_Hooded.glb','hero','KayKit Adventurers','https://kaylousberg.itch.io/kaykit-adventurers'],
+ ['Skeleton Warrior',KK+'Skeleton_Warrior.glb','monster','KayKit Skeletons','https://kaylousberg.itch.io/kaykit-skeletons'],
+ ['Skeleton Mage',KK+'Skeleton_Mage.glb','monster','KayKit Skeletons','https://kaylousberg.itch.io/kaykit-skeletons'],
+ ['Skeleton Rogue',KK+'Skeleton_Rogue.glb','monster','KayKit Skeletons','https://kaylousberg.itch.io/kaykit-skeletons'],
+ ['Skeleton Minion',KK+'Skeleton_Minion.glb','monster','KayKit Skeletons','https://kaylousberg.itch.io/kaykit-skeletons'],
+ ['Dragon',QU+'Dragon.glb','monster','Quaternius','https://poly.pizza/m/VBvzjFIYws'],
+ ['Goblin',QU+'Goblin.glb','monster','Quaternius','https://poly.pizza/m/OdCOFSmEhl'],
+ ['Skeleton',QU+'Skeleton.glb','monster','Quaternius','https://poly.pizza/m/wODZYCgX5Z'],
+ ['Astronaut',QU+'Astronaut.glb','scifi','Quaternius','https://poly.pizza/m/3hC2i0CTuO'],
+ ['Robot',QU+'Robot.glb','scifi','Quaternius','https://poly.pizza/m/QCm7qe9uNJ'],
+ ['Alien',QU+'Alien.glb','scifi','Quaternius','https://poly.pizza/m/HYUUkdugoP'],
+];
+const LBL={hero:'Hero',monster:'Monster',scifi:'Sci-fi'};
+const grid=document.getElementById('grid');
+grid.innerHTML=M.map(([n,f,k,p,u],i)=>`<article class="card" data-k="${k}">
+ <model-viewer id="mv${i}" src="${f}" alt="${n} 3D model" camera-controls auto-rotate rotation-per-second="18deg" autoplay loading="lazy" shadow-intensity="1" exposure="1.05" interaction-prompt="none" camera-orbit="25deg 75deg auto">
+  <div class="prog" slot="progress-bar"><i></i></div>
+ </model-viewer>
+ <div class="meta">
+  <div class="row"><h3>${n}</h3><span class="tag">${LBL[k]} · CC0</span></div>
+  <div class="src">${p} · <a href="${u}">source</a></div>
+  <select id="an${i}" aria-label="Animation for ${n}" disabled><option>Loading…</option></select>
+ </div></article>`).join('');
+
+M.forEach((_,i)=>{
+ const mv=document.getElementById('mv'+i), sel=document.getElementById('an'+i), bar=mv.querySelector('.prog i');
+ mv.addEventListener('progress',e=>{bar.style.width=(e.detail.totalProgress*100)+'%';if(e.detail.totalProgress>=1)bar.parentNode.style.display='none'});
+ mv.addEventListener('load',()=>{
+  const a=mv.availableAnimations||[];
+  if(!a.length){sel.innerHTML='<option>Static model (no animations)</option>';return}
+  const pick=a.find(x=>/^idle$/i.test(x))||a.find(x=>/idle/i.test(x))||a[0];
+  sel.innerHTML=a.map(x=>`<option${x===pick?' selected':''}></option>`).join('');
+  [...sel.options].forEach((o,j)=>{o.textContent=a[j].replace(/_/g,' ');o.value=a[j]});
+  sel.options[0].parentNode.insertAdjacentHTML('afterbegin','');
+  sel.disabled=false; mv.animationName=pick; mv.play();
+  sel.title=a.length+' animations';
+ });
+ mv.addEventListener('error',()=>{sel.innerHTML='<option>Could not load model</option>'});
+ sel.addEventListener('change',()=>{mv.animationName=sel.value;mv.play()});
+});
+
+const btns=document.querySelectorAll('.filters button');
+btns.forEach(b=>b.addEventListener('click',()=>{
+ btns.forEach(x=>x.setAttribute('aria-pressed',x===b));
+ document.querySelectorAll('.card').forEach(c=>c.hidden=!(b.dataset.f==='all'||c.dataset.k===b.dataset.f));
+}));
+}
+</script>
+</body>
+</html>
