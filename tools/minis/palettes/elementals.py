@@ -1,4 +1,6 @@
-"""Elementals & slimes (category layer): voidborn, starfall, infernal.
+"""Elementals & slimes. Each model has its own three kinds in MODEL_SCHEMES (below); the shared set
+(voidborn, starfall, infernal) is only the fallback for models added later.
+
 
 The same spirit bent another way: voidborn, hollowed out by the void (ink-black substance shot through with
 violet, a cold violet core); starfall, made of the night sky (deep navy substance pricked with glowing star
@@ -38,10 +40,6 @@ SCHEMES = [
            ),
 ]
 
-# already fire: the infernal fire elemental burns with a green hellfire instead
-OVERRIDES = {
-    "fire_elemental": {"infernal": [ramp(glow, "#0e3a08", "#d0ff80", mat="glow", lo=0.2, hi=1.0)]},
-}
 
 
 # ---------------------------------------------------------------- per model: each spirit's own kinds
@@ -113,7 +111,7 @@ MODEL_SCHEMES = {
     "lithium_elemental": [
         X("sodium", tones(LI_FLAME, ("#ffc040", "#ff8a10", "#e8b870"))),
         X("potassium", tones(LI_FLAME, ("#d8a0ff", "#8a40d8", "#c0a0d8"))),
-        X("caesium", tones(LI_FLAME, ("#7aa8ff", "#2a4ad8", "#98a8d8"))),
+        X("caesium", {**tones(LI_FLAME, ("#7aa8ff", "#2a4ad8", "#98a8d8")), "#5e5f64": ("#8a7e62", "satin")}),
     ],
     "uranium_elemental": [
         X("radium", tones(U_GLOW, ("#e0f8ff", "#a0e8ff", "#5ae0ff", "#4ab0d0"))),

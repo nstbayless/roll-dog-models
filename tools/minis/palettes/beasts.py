@@ -1,4 +1,6 @@
-"""Beasts (category layer): rime, cinder, sunstripe.
+"""Beasts. Each model has its own three believable forms in MODEL_SCHEMES (below: breeds, coats, morphs); the
+shared set (rime, cinder, sunstripe) is only the fallback for models added later.
+
 
 The same animal in three coats: a white rime morph dappled with grey-blue rosettes on snow; a cinder beast, coal
 black and cracked with glowing ember veins, on ash; and a sunstripe morph, tawny gold banded in dark brown, on dry
@@ -42,31 +44,6 @@ SCHEMES = [
            ),
 ]
 
-WHITE_ARCTIC = "#dce8f4"
-OVERRIDES = {
-    # the white beasts: their coats sit above the coat range, so name them
-    "unicorn": {"rime": [to(hexes("#f4f1ec", "#f8f0dc"), "#b6cde8")],                # frost-blue coat
-                "cinder": [to(hexes("#f4f1ec", "#f8f0dc"), "#24212a"),
-                               to(hexes("#f2b8d8", "#c8b8f4", "#c8f0c8", "#b8e4f4"), "#c9ccd6")],  # black, silver mane
-                "sunstripe": [to(hexes("#f4f1ec", "#f8f0dc"), "#d9b06a"),
-                           to(hexes("#f2b8d8", "#c8b8f4", "#c8f0c8", "#b8e4f4"), "#f4ecd8")]},     # palomino
-    "fluffball": {k: v + [to(hexes("#6e1e30"), "#6e1e30"), to(hexes("#c04a62"), "#c04a62")]  # keep the mouth
-                  for k, v in {
-        "rime": [to(hexes("#f3f0ea", "#f6f2e6"), WHITE_ARCTIC), to(hexes("#e6ddd0"), "#b8c8da")],
-        "cinder": [to(hexes("#f3f0ea", "#f6f2e6"), "#2a272c"), to(hexes("#e6ddd0"), "#1a181c")],
-        "sunstripe": [to(hexes("#f3f0ea", "#f6f2e6"), "#e2c48e"), to(hexes("#e6ddd0"), "#b8935a")]}.items()},
-    "koi": {"rime": [to(hexes("#f4efe6"), "#d2d8de", mat="metal"),                     # platinum ogon
-                       to(hexes("#e0501e", "#f0b030"), "#aab4c0", mat="metal")],
-            "cinder": [to(hexes("#f4efe6"), "#1e1c20"), to(hexes("#e0501e"), "#c8401a")],   # karasu
-            "sunstripe": [to(hexes("#f4efe6"), "#f0c850"), to(hexes("#e0501e", "#f0b030"), "#e8e0c8")]},  # yamabuki
-    "giant_spider": {"cinder": [to(hexes("#2b2622"), "#2a1838", mat="gloss"),        # jet with a violet sheen
-                                    to(hexes("#8a2a1c"), "#e6e0ee")]},                     # bone-white hourglass
-    "cb_hallucigenia": {"rime": [to(hexes("#d9b8a8"), "#f2f0ec")],
-                        "cinder": [to(hexes("#d9b8a8"), "#2e2a30"), to(hexes("#9a6a64"), "#1a181c")],
-                        "sunstripe": [to(hexes("#d9b8a8"), "#d8b47a")]},
-    "shoggoth": {"cinder": [to(hexes("#e6e2b8"), "#e8b020", mat="gloss")]},            # gold eyes in the black
-    "shark": {"rime": [to(hexes("#dfe9ea", "#e2e0da"), "#f6f8fa")]},
-}
 
 
 
@@ -82,7 +59,7 @@ def snow(ground=(), rock=(), grass=()):
     return {**{h: "#dfe5ea" for h in ground}, **{h: "#9aa2aa" for h in rock}, **{h: "#eef2f5" for h in grass}}
 
 
-def B(model, *hx):
+def B(*hx):
     """The figure paint of these hexes (a matcher), for patterns."""
     return figure & hexes(*hx)
 
@@ -102,7 +79,7 @@ MODEL_SCHEMES = {
     "horse": [
         X("dapple grey", {"#7a4a2a": "#8c8e90", "#1e1612": "#3c3a3a", "#2a2420": "#3a3634", "#e8e0d0": "#d8d8d4",
                           "#efe8dc": "#d8d8d4"},
-          camo(B(0, "#7a4a2a"), [None, darker(1.28)], seed=4, **DAPPLE)),
+          camo(B("#7a4a2a"), [None, darker(1.28)], seed=4, **DAPPLE)),
         X("palomino", {"#7a4a2a": "#c99a52", "#1e1612": "#efe4c4", "#2a2420": "#4a3c30", "#e8e0d0": "#f2ece0"}),
         X("black friesian", {"#7a4a2a": ("#1c1a1c", "satin"), "#e8e0d0": ("#1c1a1c", "satin"),
                              "#efe8dc": ("#1c1a1c", "satin"), "#1e1612": ("#0c0a0c", "satin"), "#2a2420": "#141214"}),
@@ -125,7 +102,7 @@ MODEL_SCHEMES = {
     "bear": [
         X("black bear", {"#4a3426": "#1e1c1e", "#d8ccb0": "#b89a72"}),
         X("grizzly", {"#4a3426": "#6a4a30"},
-          camo(B(0, "#4a3426"), [None, "#8e7456"], scale=0.35, seed=6, weights=(0.78, 0.22), sharp=0.4)),
+          camo(B("#4a3426"), [None, "#8e7456"], scale=0.35, seed=6, weights=(0.78, 0.22), sharp=0.4)),
         X("polar", {"#4a3426": "#e8e2d2", "#d8ccb0": "#3a3434", **snow(MEADOW, ("#6c675f",), ("#57663a",))}),
     ],
     "dread_bear": [
@@ -147,35 +124,35 @@ MODEL_SCHEMES = {
     ],
     "unicorn": [
         X("dapple grey", {"#f4f1ec": "#a8aaae", **{h: "#f2f2f0" for h in UNI_MANE}},
-          camo(B(0, "#f4f1ec"), [None, darker(1.3)], seed=3, **DAPPLE)),
+          camo(B("#f4f1ec"), [None, darker(1.3)], seed=3, **DAPPLE)),
         X("moonlit black", {"#f4f1ec": "#24212a", "#f8f0dc": "#e8e4f0", **{h: "#c9ccd6" for h in UNI_MANE}}),
         X("palomino", {"#f4f1ec": "#d9b06a", **{h: "#f4ecd8" for h in UNI_MANE}}),
     ],
     # big cats would be Bengal/white/golden; the reptiles get real hide patterns
     "giant_lizard": [
         X("komodo", {"#5a5f3a": "#6a6050", "#3a3d24": "#4a4236", "#a8a07a": "#a89a80"},
-          camo(B(0, "#5a5f3a"), [None, darker(0.75)], scale=0.4, seed=8, weights=(0.7, 0.3), sharp=0.7)),
+          camo(B("#5a5f3a"), [None, darker(0.75)], scale=0.4, seed=8, weights=(0.7, 0.3), sharp=0.7)),
         X("gila banded", {"#5a5f3a": "#1e1a1c", "#3a3d24": "#141214", "#a8a07a": "#e8a88a"},
-          camo(B(0, "#5a5f3a"), [None, "#d88a74"], scale=0.45, seed=5, weights=(0.62, 0.38), sharp=0.85)),
+          camo(B("#5a5f3a"), [None, "#d88a74"], scale=0.45, seed=5, weights=(0.62, 0.38), sharp=0.85)),
         X("frilled desert", {"#5a5f3a": "#b07a48", "#3a3d24": "#7a4a2a", "#a8a07a": "#e8d0a8",
                              "#7a6a4a": "#c8a878", "#8a7a62": "#d8bc8a", "#6a7a3a": "#8a8a4a"},
-          stripes(B(0, "#5a5f3a"), [None, None, darker(0.6)], width=0.5, axis=ACROSS, frame="model", sharp=0.8)),
+          stripes(B("#5a5f3a"), [None, None, darker(0.6)], width=0.5, axis=ACROSS, frame="model", sharp=0.8)),
     ],
     "t_rex": [
         X("ochre", {"#4f5a3a": "#9a6a38", "#333b26": "#5a3a1e", "#a9a07a": "#e0c89a"}),
         X("tiger-banded", {"#4f5a3a": "#6a6250", "#333b26": "#2a2620"},
-          stripes(B(0, "#4f5a3a"), [None, None, "#2a2620"], width=0.6, axis=ACROSS, frame="model", sharp=0.85)),
+          stripes(B("#4f5a3a"), [None, None, "#2a2620"], width=0.6, axis=ACROSS, frame="model", sharp=0.85)),
         X("slate", {"#4f5a3a": "#4a5260", "#333b26": "#2a2e36", "#a9a07a": "#b8b8b0"}),
     ],
     "triceratops": [
         X("rust and cream", {"#6b6a4e": "#8a5a3a", "#a8552e": "#e0c8a0", "#a19c78": "#c8a888"}),
         X("elephant grey", {"#6b6a4e": "#6e6a66", "#a8552e": "#3a5a7a", "#a19c78": "#9a9690"}),
         X("forest dapple", {"#6b6a4e": "#3e5a30", "#a8552e": "#d8a030", "#a19c78": "#8a9a6a"},
-          camo(B(0, "#6b6a4e"), [None, darker(1.22)], scale=0.7, seed=2, weights=(0.75, 0.25), sharp=0.6)),
+          camo(B("#6b6a4e"), [None, darker(1.22)], scale=0.7, seed=2, weights=(0.75, 0.25), sharp=0.6)),
     ],
     "velociraptor": [
         X("barred grey", {"#7a4a2a": "#7a7a78", "#4a2c18": "#2e2e30", "#d8c4a0": "#e4e2dc", "#6a5a48": "#5a5652"},
-          stripes(B(0, "#7a4a2a"), [None, None, "#2e2e30"], width=0.35, axis=ACROSS, frame="model", sharp=0.85)),
+          stripes(B("#7a4a2a"), [None, None, "#2e2e30"], width=0.35, axis=ACROSS, frame="model", sharp=0.85)),
         X("magpie", {"#7a4a2a": ("#1a1c22", "satin"), "#4a2c18": ("#1e3a4a", "satin"), "#d8c4a0": "#f2f0ea",
                      "#6a5a48": "#3a3634"}),
         X("rusty red", {"#7a4a2a": "#a83a1e", "#4a2c18": "#5a1a10", "#d8c4a0": "#e8c8a0", "#6a5a48": "#6a5040"}),
@@ -204,17 +181,17 @@ MODEL_SCHEMES = {
     ],
     "shark": [
         X("tiger shark", {"#5e6c78": "#6a6a5a"},
-          stripes(B(0, "#5e6c78"), [None, "#34342a"], width=0.55, axis=(0.3, 0, 1), frame="model", sharp=0.8)),
+          stripes(B("#5e6c78"), [None, "#34342a"], width=0.55, axis=(0.3, 0, 1), frame="model", sharp=0.8)),
         X("blue shark", {"#5e6c78": "#2a5ab0", "#e2e0da": "#a8c0e0"}),
         X("lemon shark", {"#5e6c78": "#a8945a", "#e2e0da": "#d8ccaa", "#1f4a5a": "#3a8a8a"}),
     ],
     "kraken": [
         X("giant squid", {"#6e2a3a": "#c87a6a", "#4d1c2a": "#9a4a40", "#d8a8a0": "#f2dcd4"},
-          camo(B(0, "#6e2a3a"), [None, "#8a3a30"], scale=0.4, seed=4, weights=(0.8, 0.2), sharp=0.8)),
+          camo(B("#6e2a3a"), [None, "#8a3a30"], scale=0.4, seed=4, weights=(0.8, 0.2), sharp=0.8)),
         X("abyssal violet", {"#6e2a3a": "#3a2458", "#4d1c2a": "#1e1430", "#d8a8a0": "#b8a0d8", "#e8b830": "#6aff9a",
                              "#1f4a5a": "#14243a"}),
         X("kelp mottled", {"#6e2a3a": "#7a5a34", "#4d1c2a": "#4a3420", "#d8a8a0": "#e8d4b8"},
-          camo(B(0, "#6e2a3a"), [None, darker(0.62), darker(1.3)], scale=0.6, seed=7, weights=(0.6, 0.25, 0.15),
+          camo(B("#6e2a3a"), [None, darker(0.62), darker(1.3)], scale=0.6, seed=7, weights=(0.6, 0.25, 0.15),
                sharp=0.55)),
     ],
     "mammoth": [
@@ -238,9 +215,9 @@ MODEL_SCHEMES = {
     ],
     "giant_spider": [
         X("tarantula", {"#2b2622": "#3a2a20", "#8a2a1c": "#d8782a"},
-          camo(B(0, "#2b2622"), [None, "#7a5a3a"], scale=0.3, seed=2, weights=(0.75, 0.25), sharp=0.6)),
+          camo(B("#2b2622"), [None, "#7a5a3a"], scale=0.3, seed=2, weights=(0.75, 0.25), sharp=0.6)),
         X("orb weaver", {"#2b2622": "#1a1814", "#8a2a1c": "#f0d040"},
-          stripes(B(0, "#2b2622"), [None, "#e8c838"], width=0.5, axis=ACROSS, frame="model", sharp=0.9)),
+          stripes(B("#2b2622"), [None, "#e8c838"], width=0.5, axis=ACROSS, frame="model", sharp=0.9)),
         X("cave white", {"#2b2622": "#dcd6cc", "#8a2a1c": "#c87a7a", "#45403a": "#3a3634", "#5a554e": "#4a4440"}),
     ],
     "mosquito": [
@@ -259,7 +236,7 @@ MODEL_SCHEMES = {
     ],
     "shoggoth": [
         X("iridescent", {"#1c221f": "#1e1a3a", "#2f3d36": "#2a5a6a", "#4a6a58": "#6a3a8a", "#5a1426": "#8a2a6a"},
-          camo(B(0, "#1c221f"), [None, "#1e5a5a", "#4a2a6a"], scale=0.9, seed=3, weights=(0.6, 0.2, 0.2), sharp=0.6)),
+          camo(B("#1c221f"), [None, "#1e5a5a", "#4a2a6a"], scale=0.9, seed=3, weights=(0.6, 0.2, 0.2), sharp=0.6)),
         X("pallid", {"#1c221f": "#b8b0a0", "#2f3d36": "#d8d0c0", "#4a6a58": "#e8e0d0", "#5a1426": "#a83a4a",
                      "#e6e2b8": "#1e1a1a", "#0d0d0d": "#c82a2a"}),
         X("crimson", {"#1c221f": "#3a0e14", "#2f3d36": "#6a1a24", "#4a6a58": "#8a2a3a", "#5a1426": "#1a0608",
