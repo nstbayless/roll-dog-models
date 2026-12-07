@@ -1,4 +1,4 @@
-# SDF code-generalted TTRPG miniatures
+# SDF code-generated TTRPG miniatures
 
 (Pure LLM slop. But the models turned out okay.)
 
