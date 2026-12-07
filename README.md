@@ -8,10 +8,7 @@ and renders a preview. Nothing is sculpted by hand.
 
 ![A marine rifleman: front, side, back and face](docs/mr_rifleman.jpg)
 
-The cast is grouped into **armies** and themed categories. An army is a faction with the full set of roles:
-specialists, riders, vehicles, heavy gunners, pikemen and so on. The armies are a sci-fi squad, marines, a
-1880s–1940 legion, power armour, raiders, cultists, elves, fae, orcs, kobolds and skeletons. The themed categories
-cover adventurers, beasts, demihumans, horrors, the undead, elementals and more.
+There are a variety of figures suitable for various settings.
 
 | | |
 |---|---|
