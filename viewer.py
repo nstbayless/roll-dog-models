@@ -8,7 +8,7 @@ Page Up/Down jump 10; running off either end carries on into the next/previous c
 to the category list. Categories are hand-sorted by theme in categories.json (models folder); army models (lg_, sq_, rd_,
 mr_, ct_) go to their army, fae_ ones to the misremembered, orc_, elf_ and kobold_ to their armies, goblin_ to demihuman, and anything not yet sorted falls back to the tools/minis module registering it.
 c cycles the model's named colour schemes (original, then each in models/original/<name>.schemes.npz, or the
-older models/original/schemes/<name>.json maps where that is missing or stale: see tools/minis/schemes.py); the choice carries on to the next models, falling back to the original where one has fewer.
+older models/original/schemes/<name>.json maps where that is missing or stale: see tools/minis/schemes.py) (shown by number only: scheme names are internal); the choice carries on to the next models, falling back to the original where one has fewer.
 t toggles impostor mode: the low-LOD version from tools/minis/impostors.py (base as two textured planes,
 the figure as a camera-tracking billboard); a missing impostor is rendered on the spot.
 
@@ -359,10 +359,8 @@ class Viewer:
                 if schemes:  # [(label, mesh)]: from <name>.schemes.npz, else the old JSON maps
                     k = self.scheme if self.scheme <= len(schemes) else 0
                     if k:
-                        self.scheme_label, mesh = schemes[k - 1]
-                    else:
-                        self.scheme_label = "original"
-                    self.scheme_label += f" {k}/{len(schemes)}"
+                        mesh = schemes[k - 1][1]  # scheme names are internal: show only its number
+                    self.scheme_label = f"{k}/{len(schemes)}" if k else "original"
                 if "RGB" in mesh.point_data:
                     add_painted(self.pl, mesh)
                 else:
@@ -389,7 +387,7 @@ class Viewer:
         name = f.stem
         names = palette.scheme_names(str(f))  # the impostor follows the chosen colour scheme too
         k = self.scheme if self.scheme <= len(names) else 0
-        self.scheme_label = (names[k - 1] if k else "original") + f" {k}/{len(names)}" if names else ""
+        self.scheme_label = (f"{k}/{len(names)}" if k else "original") if names else ""
         meta = impostors.load(name, k)
         png = impostors.OUT / f"{impostors.stem(name, k)}.png"
         srcs = [f, f.with_name(name + "_figure.ply"), f.with_name(name + "_base.ply")]
@@ -397,7 +395,7 @@ class Viewer:
             srcs += [p.with_name(p.stem + ".schemes.npz") for p in srcs]
         newest = max(p.stat().st_mtime for p in srcs if p.exists())
         if meta is None or "anchor" not in meta or meta.get("cols") != impostors.COLS or not png.exists() or png.stat().st_mtime < newest:  # missing or older than the model (or its parts, or its schemes)
-            self.set_text("title", f"rendering impostor for {name}" + (f" ({names[k - 1]})" if k else "") + "...")
+            self.set_text("title", f"rendering impostor for {name}" + (f" (colours {k})" if k else "") + "...")
             self.pl.render()
             subprocess.run([sys.executable, str(Path(impostors.__file__)), name, "--scheme", str(k)], check=True)
             meta = impostors.load(name, k)

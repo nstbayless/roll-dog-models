@@ -17,7 +17,7 @@ cover adventurers, beasts, demihumans, horrors, the undead, elementals and more.
 
 ## Colour schemes
 
-Every model has three named colour schemes on the same mesh. A scheme re-runs the model's paint step, not its
+Every model has three alternative colour schemes on the same mesh. A scheme re-runs the model's paint step, not its
 geometry, so it can do more than swap colours:
 - target parts by tag (a shield, hair or a banner),
 - lay down patterns (camouflage, heraldic quarters, stripes, hems),

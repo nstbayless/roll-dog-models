@@ -772,7 +772,8 @@ def repaint(name, mods, cats, module, verbose=True):
 
 # ---------------------------------------------------------------- previews
 def render_strip(name, out=None):
-    """previews/<name>_variants.png: front views of the original and each scheme, labelled."""
+    """previews/<name>_variants.png: front views of the original and each scheme. Scheme names are internal (for
+    authoring only) and never shown: the panels are labelled by number."""
     import pyvista as pv
     from materials import read_ply, add_painted
     ply = os.path.join(ROOT, name + ".ply")
@@ -784,7 +785,7 @@ def render_strip(name, out=None):
         pl.subplot(0, i)
         pl.set_background("#2b2d35", top="#4a4e5c")
         add_painted(pl, m.rotate_x(-90))
-        pl.add_text(label, position="upper_edge", font_size=14, color="white")
+        pl.add_text("original" if i == 0 else f"{i}", position="upper_edge", font_size=14, color="white")
         pl.view_vector((0.25, 0.12, 1), viewup=(0, 1, 0)); pl.reset_camera(); pl.camera.zoom(1.5)
     out = out or os.path.join(ROOT, "previews", name + "_variants.png")
     os.makedirs(os.path.dirname(out), exist_ok=True)
