@@ -1,4 +1,8 @@
-"""The "sci-fi" category (android, pilot, businessman): neon district, orbital, red dust.
+"""The "sci-fi" category (android, pilot, businessman).
+
+Each model has its own three schemes (MODEL_SCHEMES), named for the look: each is one of three settings (a neon
+night city, an orbital station, a red-dust frontier colony: glows and ground) under the model's own paint, and the
+pilot and the businessman change skin tone too. The shared SCHEMES are only a fallback for models added later.
 
 A category layer: the schemes set the mood (glows, bases), and per-model OVERRIDES repaint each figure's own
 colours. Original paint: the android in white gloss shell (#e9ecef) over dark joints (#3a3f46, #3c4048) with cyan
@@ -10,6 +14,7 @@ Patterns: the android's racing stripes and the pilot's hi-vis cuffs and hems; th
 on the frontier and a pinstripe in the night city.
 """
 from schemes import Scheme, hue, hexes, mats, base, figure, lum, hsv, to, ramp, exact, keep, tag, stripes, checks, hem
+from palettes.adventurers import recolour
 
 MEMBERS = dict(categories=("sci-fi",))
 
@@ -48,7 +53,7 @@ suit = tag("trousers", "sleeve", "shirt", "skirt", "torso") & hexes(NAVY)
 TWIN = [None] * 4 + ["#ff3ad2", None, None, "#ff3ad2"] + [None] * 4
 CENTRE = [None] * 5 + ["#2a5ae8", "#2a5ae8"] + [None] * 5
 
-OVERRIDES = {  # per model, appended to that scheme's rules (so they win)
+_LOOKS = {  # per model and setting: the model's own paint over the setting's light and ground
     "android": {
         # black gloss shell with twin magenta racing stripes down the front, glowing joints
         "neon district": [stripes(android_body & ~tag("head"), TWIN, width=0.45, axis="x", frame="model",
@@ -92,4 +97,21 @@ OVERRIDES = {  # per model, appended to that scheme's rules (so they win)
                             TIE: "#c2441e", "#2a2724": "#4a2418", "#8a8a86": "#b8643e",
                             "#6a6a66": "#8a4a2e"})],
     },
+}
+
+_SETTING = {s.name: s.rules for s in SCHEMES}
+_NAMES = {
+    "android": {"neon district": "black racer", "orbital": "station white", "red dust": "dust-scoured"},
+    "pilot": {"neon district": "night flyer", "orbital": "orbital crew", "red dust": "colony orange"},
+    "businessman": {"neon district": "night-city pinstripe", "orbital": "station grey",
+                    "red dust": "frontier check"},
+}
+_SKIN = {
+    "pilot": {"neon district": {"#e2b48d #b08c6e #614d3d": "#7a4c32"}, "red dust": {"#e2b48d #b08c6e #614d3d": "#c89a70"}},
+    "businessman": {"orbital": {"#8a5a3c #6c462f #3b271a": "#e8c0a0"}, "red dust": {"#8a5a3c #6c462f #3b271a": "#b08058"}},
+}
+MODEL_SCHEMES = {
+    m: [Scheme(new, *recolour(_SKIN.get(m, {}).get(old, {})), *_SETTING[old], *_LOOKS[m][old])
+        for old, new in names.items()]
+    for m, names in _NAMES.items()
 }

@@ -1,24 +1,17 @@
-"""The feudal category (aristocrat, farmer, peasant woman, the children, noble rider, catapult): azure, crimson,
-plague.
+"""The feudal category (aristocrat, farmer, peasant woman, the children, noble rider, catapult).
 
-Original paint: plain homespun browns, blues and oatmeal linen for the peasants, plum satin and gold for the
-aristocrat, a claret-and-blue caparison on the noble's grey, raw timber and iron on the catapult; dirt and grass.
-
-- azure: the house of the blue lion, in azure and straw-gold, silvered trim, a green spring field. The noble's
-  saddle-cloth is quartered azure and gold, and the catapult's timbers are painted in the house's bands.
-- crimson: the house of the red hart, in crimson and black with cream linen and bright gold on an autumn stubble
-  field. The noble rides a black horse under a saddle-cloth halved crimson and black; the catapult is banded red
-  and black.
-- plague: the bad year. Everything faded and stained, sallow skin, grey mud and ash underfoot, hems dragged
-  through the muck, the catapult's timber rotten and sooty.
+Each model has its own three schemes (MODEL_SCHEMES): the peasants and children in other homespun dyes (and other
+skin and hair), the aristocrat in other silks, the noble on three real horse coats (bay, black, chestnut with a
+flaxen mane) with a saddle-cloth to match, and the catapult in other timber. The shared SCHEMES (azure, crimson,
+plague over the _folk.py paint classes) are only a fallback for models added later. The recolour helper own() is
+in adventurers.py.
 """
-from schemes import to, hexes, ramp, tag, quarters, halves, stripes, hem, darker, figure, mats
-from palettes._folk import scheme, force, restore, cool, skin
+from schemes import tag, hexes, hem, darker, figure
+from palettes._folk import scheme, skin
+from palettes.adventurers import own
 
 MEMBERS = dict(categories=("feudal",))
 
-TIMBER = ("#7a5432",)
-VELVET, HORSE, MANE = "#5a1e3a", "#d8d6d0", "#8a8884"
 cloths = figure & tag("robe", "*skirt", "trousers", "cape") & ~skin
 
 SCHEMES = [
@@ -45,23 +38,69 @@ SCHEMES = [
            ground_={"ds": 0.35, "dv": 0.75}),
 ]
 
-HAIR = {"peasant_woman": ("#9a4a32",), "child_lantern": ("#c8862e",)}
-saddle = tag("saddle") & hexes(VELVET)
-timber = hexes(*TIMBER)
-OVERRIDES = {  # per model, appended to that scheme's rules (so they win); wrap in force()
-    "child_lantern": {s: restore(*HAIR["child_lantern"]) for s in ("azure", "crimson", "plague")},
-    "peasant_woman": {"azure": force(ramp(cool, "#0a1a40", "#3a64b4", lo=0.12, hi=0.6))  # already blue: deep azure
-                      + restore(*HAIR["peasant_woman"]),
-                      **{s: restore(*HAIR["peasant_woman"]) for s in ("crimson", "plague")}},
-    "noble_rider": {"azure": [quarters(saddle, ["#1e3a78", "#d8b448"], sharp=0.95)],
-                    "crimson": [halves(saddle, ["#a01a1e", "#141214"], sharp=0.95)]
-                    + force(to(tag("horse_body") & hexes(HORSE), "#1e1a1a", mat="satin"),
-                            to(tag("horse_body") & hexes(MANE), "#0e0c0c")),
-                    "plague": force(to(tag("horse_body") & hexes(HORSE), "#8a8676"))},
-    # (patterns before force(): a frozen paint takes no pattern)
-    "catapult": {"azure": [stripes(timber, [None, "#d8b448"], width=3.2, axis="z", frame="model", sharp=0.95)]
-                 + force(to(timber, "#2c4a78")),
-                 "crimson": [stripes(timber, [None, "#18141a"], width=3.2, axis="z", frame="model", sharp=0.95)]
-                 + force(to(timber, "#7a2420")),
-                 "plague": force(to(timber, "#3a3229"))},  # rotten, sooty timber
+HORSE = tag("horse_body")
+TIMBER, TIMBER_DK, IRON = "#7a5432", "#4a3320", "#45403c"
+
+MODEL_SCHEMES = {
+    "aristocrat": [
+        own("emerald court", {"#4a2347": "#1e5a3e"}),
+        own("sapphire", {"#4a2347": "#1e3a7a", "#e8c9b4 #b59d8c #64564d": "#7a4a30"}),
+        own("rose silk", {"#4a2347": "#b86078", "#d4a72c #c9b57a": ("#c8ccd2", "metal")}),
+    ],
+    "catapult": [
+        own("pale ash", {TIMBER: "#b09068", TIMBER_DK: "#8a6a48"}),
+        own("tarred", {TIMBER: "#3a2e26", TIMBER_DK: "#241c18", IRON: ("#5a5a5e", "metal")}),
+        own("weathered grey", {TIMBER: "#847c70", TIMBER_DK: "#5e5850", "#c8b080 #aa966d": "#a8a08a"}),
+    ],
+    "child_hoop": [
+        own("sailor blue", {"#6a5a44": "#2a3a5a", "#3a2a1e": "#c8a060"}),
+        own("sunday tweed", {"#6a5a44": "#5a5a3a", "#d8d2c0": "#c8d4e0", "#d9a882 #a98365 #5d4838": "#6a4430",
+                             "#3a2a1e": "#141010"}),
+        own("red cap", {"#4a4e5a #3f424d #434651": "#8a2a1e", "#6a5a44": "#4a3a2c", "#d9a882 #a98365 #5d4838": "#ecc4a4",
+                        "#3a2a1e": "#a2471c"}),
+    ],
+    "child_lantern": [
+        own("bluebell", {"#7a3e5a": "#2a4a7a", "#3d5a4a": "#b08a30", "#c8862e": "#1a1412",
+                         "#f0c8a8 #bb9c83 #675648": "#8a5a3a"}),
+        own("meadow", {"#7a3e5a": "#3e5a2e", "#3d5a4a": "#7a4a2a", "#c8862e": "#d0aa60"}),
+        own("rosehip", {"#7a3e5a": "#8a2420", "#3d5a4a": "#2a3a4e", "#c8862e": "#5a3a22",
+                        "#f0c8a8 #bb9c83 #675648": "#c89a70"}),
+    ],
+    "child_sword": [
+        own("green tunic", {"#c8742e": "#3e6a2e", "#4a5a6a": "#5a4a34", "#8a5a3a #6c462d #3b2719": "#e8c0a0",
+                            "#1a1210": "#c8a060"}),
+        own("blue tunic", {"#c8742e": "#2a4a8a", "#4a5a6a": "#5a5a5a"}),
+        own("red tunic", {"#c8742e": "#8a1e1e", "#4a5a6a": "#3a3a3e", "#8a5a3a #6c462d #3b2719": "#c08a60",
+                          "#1a1210": "#5a3a22"}),
+    ],
+    "farmer": [
+        own("blue smock", {"#e6dcc4 #cfc6b0": "#6a84a8", "#5f4a34": "#4a4a40"}),
+        own("madder red", {"#e6dcc4 #cfc6b0": "#a84a32", "#5f4a34": "#3a3a2e", "#c99a72 #9d7859 #564231": "#5a3a26",
+                           "#5a3e26": "#141010"}),
+        own("grey homespun", {"#e6dcc4 #cfc6b0": "#a8a49a", "#5f4a34": "#2e3a4a", "#d8c07a": "#b09a5a",
+                              "#c99a72 #9d7859 #564231": "#ecc0a0", "#5a3e26": "#a2581e"}),
+    ],
+    "noble_rider": [
+        # a bay (red-brown, black points) under a green saddle-cloth
+        own("bay", {(HORSE & hexes("#d8d6d0"), "#d8d6d0"): "#5a2c16", (HORSE & hexes("#f0f0f0"), "#f0f0f0"): "#6a3620", (HORSE & hexes("#8a8884"), "#8a8884"): "#1a1412",
+                    "#bab8b3": "#1a1412", "#5a1e3a": "#1e4a2e", "#2e3a5a": "#c8a040"}),
+        # a black destrier under crimson, the rider olive-skinned and dark-haired
+        own("black destrier", {(HORSE & hexes("#d8d6d0"), "#d8d6d0"): ("#221e1e", "satin"),
+                               (HORSE & hexes("#f0f0f0"), "#f0f0f0"): "#2a2626",
+                               (HORSE & hexes("#8a8884"), "#8a8884"): "#0e0c0c", "#bab8b3": "#0e0c0c",
+                               "#5a1e3a": "#8a1a1e", "#2e3a5a": "#1a1a1e", "#e0b48e #af8c6f #604d3d": "#c09068",
+                               "#5a3a22": "#141010"}),
+        # a chestnut with a flaxen mane under royal blue
+        own("chestnut", {(HORSE & hexes("#d8d6d0"), "#d8d6d0"): "#b8642a", (HORSE & hexes("#f0f0f0"), "#f0f0f0"): "#c87038", (HORSE & hexes("#8a8884"), "#8a8884"): "#d8c088",
+                         "#bab8b3": "#d8c088", "#5a1e3a": "#1e3a78", "#2e3a5a": "#e8e0cc",
+                         "#e0b48e #af8c6f #604d3d": "#6a4430"}),
+    ],
+    "peasant_woman": [
+        own("madder red", {"#5b6e8a": "#8a3a2a", (tag("hair") & hexes("#9a4a32"), "#9a4a32"): "#c8a060",
+                           (tag("hood") & hexes("#9a4a32"), "#9a4a32"): "#5a6a3a"}),
+        own("weld green", {"#5b6e8a": "#4a6a3a", (tag("hair") & hexes("#9a4a32"), "#9a4a32"): "#141010",
+                           "#e3b896 #b19075 #614f40": "#6a4430"}),
+        own("russet", {"#5b6e8a": "#7a5a3a", (tag("hair") & hexes("#9a4a32"), "#9a4a32"): "#3a2a1e",
+                       (tag("hood") & hexes("#9a4a32"), "#9a4a32"): "#3e4a6a", "#e3b896 #b19075 #614f40": "#c89a70"}),
+    ],
 }

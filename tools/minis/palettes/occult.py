@@ -1,4 +1,7 @@
-"""The "occult" category (demon, imp, eye warlock, succubi, war angel): void, brimstone, pale.
+"""The "occult" category (demon, imp, eye warlock, succubi, war angel).
+
+Each model has its own three schemes (MODEL_SCHEMES, built with own() from adventurers.py); the shared SCHEMES
+below are only a fallback for models added later.
 
 - void: things from between the stars. Deep indigo hide, black-teal cloth with a scatter of star-points across
   capes, robes and wings, gold gone to cold silver, cyan witch-light, blue-black glassy rock.
@@ -13,6 +16,7 @@ Original paint: red (imp), soot-black (demon), mauve/grey/violet (succubi, warlo
 gold, orange/violet/pink glows, a white-and-gold angel, dark dirt bases (#2a2724 rim).
 """
 from schemes import Scheme, hue, hexes, mats, base, figure, hsv, ramp, exact, lum, tag, camo, stripes, darker
+from palettes.adventurers import own
 
 MEMBERS = dict(categories=("occult",))
 
@@ -60,16 +64,52 @@ SCHEMES = [
            ),
 ]
 
-ANGEL_WHITE = ("#f2eee4", "#f6f3ec", "#cfc8b6")
-OVERRIDES = {
-    # the war angel is the white one already: void makes her a night-sky herald in midnight blue and silver,
-    # brimstone a fallen angel in black with ember gold, pale goes gilded (gold plate, cream robes)
-    "war_angel": {
-        "void": [exact({ANGEL_WHITE[0]: "#1c2a4e", ANGEL_WHITE[1]: "#2a3c66", ANGEL_WHITE[2]: "#18213a",
-                        "#c3c7cf": ("#d6dce8", "metal"), "#e8d090": "#8ea8e0"})],
-        "brimstone": [exact({ANGEL_WHITE[0]: "#1e1c1c", ANGEL_WHITE[1]: "#2a2828", ANGEL_WHITE[2]: "#141212",
-                             "#c3c7cf": ("#3a3434", "metal"), "#e8d090": "#c8402a"})],  # (her holy glow stays gold)
-        "pale": [exact({"#c3c7cf": ("#d4a72c", "metal"), "#e8d090": "#f6f0dc", ANGEL_WHITE[2]: "#e8d6a6",
-                        "#d4a72c": ("#f0d070", "metal")})],
-    },
+
+MODEL_SCHEMES = {
+    "demon": [
+        own("crimson fiend", {"#33282a #161112 #281f21": "#6a1a18", "#2a1616": "#3a0a0a"}),
+        own("ash fiend", {"#33282a #161112 #281f21": "#5a5654", "#2a1616": "#2a2826", "#ff6a1a": "#5ab0ff",
+                          "#ffcf5a": "#d0f0ff"}),
+        own("abyssal", {"#33282a #161112 #281f21": "#2e1a3a", "#2a1616": "#1e0e2a", "#ff6a1a": "#7aff5a",
+                        "#ffcf5a": "#e0ffb0"}),
+    ],
+    "eye_warlock": [
+        own("abyss green", {"#1a0f24 #2a1838": "#0f2418", "#c07aff": "#7aff9a", "#c7a38e #9b7f6f #55463d": "#6a4a3a"}),
+        own("blood eye", {"#1a0f24 #2a1838": "#2a0a0e", "#c07aff": "#ff5a3a", "#b08a3a": ("#b8bcc4", "metal")}),
+        own("deep sea", {"#1a0f24 #2a1838": "#0e1a2a", "#9a6a7a": "#5a8a8a", "#c07aff": "#5ae0ff",
+                         "#c7a38e #9b7f6f #55463d": "#e8c8b4"}),
+    ],
+    "imp": [
+        own("sulphur", {"#a3302a #7f2521 #461412": "#c0902a", "#6a1e1a": "#7a4a14"}),
+        own("soot", {"#a3302a #7f2521 #461412": "#3e3836", "#6a1e1a": "#221e1e"}),
+        own("bog", {"#a3302a #7f2521 #461412": "#5a7a3a", "#6a1e1a": "#3a4a24"}),
+    ],
+    "war_angel": [
+        own("crimson seraph", {"#f2eee4": "#8a1e24", "#f0d6c0 #bba796 #675c53": "#6a4430", "#e8d090": "#141010"}),
+        own("azure host", {"#f2eee4": "#3a5a9a", "#f6f3ec #cfc8b6": "#e8eef8", "#e8d090": "#8a3a1a",
+                           "#f0d6c0 #bba796 #675c53": "#c89a70"}),
+        own("dusk wings", {"#f6f3ec #cfc8b6": "#6a6a72", "#f2eee4": "#4a4a58", "#c3c7cf": ("#8a8e96", "metal"),
+                           "#e8d090": "#d8dce4"}),
+    ],
+    "succubus_a": [
+        own("rose", {"#a8a0b8 #7a5a6a #43323a": "#d89aa8", "#dcd8e2": "#1a1016", "#2a2434 #3e3448": "#4a1a2a",
+                     "#22303a": "#5a1430"}),
+        own("azure", {"#a8a0b8 #7a5a6a #43323a": "#7a9ac8", "#2a2434 #3e3448": "#1a2a4a", "#22303a": "#c8c4d0"}),
+        own("ember", {"#a8a0b8 #7a5a6a #43323a": "#b84a3a", "#dcd8e2": "#141012", "#2a2434 #3e3448": "#2a1010",
+                      "#22303a": "#1a1a1e", "#7a8aa0": "#a08a5a"}),
+    ],
+    "succubus_b": [
+        own("ember", {"#c4929a #7a3a4a #432029": "#b0302a", "#3a1430": "#1a1418", "#3a1a2a #2e0f1c": "#3a0e0e",
+                      "#1a1016": "#e0dcd8"}),
+        own("amethyst", {"#c4929a #7a3a4a #432029": "#a090c8", "#3a1430": "#2a1a5a", "#3a1a2a #2e0f1c": "#1e1a3a",
+                         "#8a2a4a": "#6a4aaa"}),
+        own("sable", {"#c4929a #7a3a4a #432029": "#6a3a34", "#3a1430": "#1e1a1e", "#3a1a2a #2e0f1c": "#141214",
+                      "#1a1016": "#8a1a24", "#8a2a4a": "#c8a040"}),
+    ],
+    "succubus_c": [
+        own("blush", {"#a29a9c #6a4a52 #3a292d": "#e0b0a8", "#4a1220 #3f0f1b": "#1a1418", "#2a1c20 #3a2a2c": "#3a1a24"}),
+        own("ivory", {"#4a1220 #3f0f1b": "#d8d0c4", "#a29a9c #6a4a52 #3a292d": "#8a5a4a", "#2a1c20 #3a2a2c": "#5a4a4a"}),
+        own("teal", {"#4a1220 #3f0f1b": "#0e3a3e", "#a29a9c #6a4a52 #3a292d": "#9ab4b0", "#2a1c20 #3a2a2c": "#1a2a2e",
+                     "#ffb84a": "#5affd0"}),
+    ],
 }

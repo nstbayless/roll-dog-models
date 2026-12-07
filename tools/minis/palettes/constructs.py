@@ -1,5 +1,10 @@
 """The constructs category (armour statue, flying book, jack-o'-lantern, magic rifle and sword, mannequin,
-marionette, mimic, scarecrow): gilded, haunted, verdigris.
+marionette, mimic, scarecrow).
+
+Each model has its own three schemes (MODEL_SCHEMES, built with own() from adventurers.py): the statue in other
+metals, the book in other bindings, the pumpkin as other squash, the enchanted arms in other enchantments, the
+mannequin and the mimic in other woods. The shared SCHEMES below (gilded, haunted, verdigris) are only a fallback
+for models added later.
 
 Original paint: polished steel, dark wood and leather, painted lacquer, sackcloth, pale-blue and violet glows,
 dark stone or dirt bases.
@@ -16,6 +21,7 @@ inside an unchanged coat.
 """
 from schemes import to, hexes, tag, exact, stripes, checks, mats, figure
 from palettes._folk import scheme, force
+from palettes.adventurers import own
 
 MEMBERS = dict(categories=("constructs",))
 
@@ -55,22 +61,64 @@ SCHEMES = [
 SC_COAT, SC_COAT_DK, SC_TROUSERS, SC_VEST, SC_VEST_DK, SC_SACK = (
     "#3a362c", "#2e2a24", "#4a4a3a", "#7a2e24", "#4a1a16", "#b89a64")
 vest = hexes(SC_VEST, SC_VEST_DK) & ~tag("sleeve")
-OVERRIDES = {  # per model, appended to that scheme's rules (so they win); patterns before force()
-    "scarecrow": {
-        "gilded": [checks(vest, ["#c8962a", "#8a1424"], size=0.9, sharp=0.95)]
-        + [exact({SC_COAT: "#4a1424", SC_COAT_DK: "#2e0c16", SC_TROUSERS: "#2a2a3a",
-                  SC_VEST: "#8a1424", SC_VEST_DK: "#5a0c18"})],
-        "haunted": [exact({SC_COAT: "#22262c", SC_COAT_DK: "#16191e", SC_TROUSERS: "#3a4048",
-                           SC_VEST: "#5a6470", SC_VEST_DK: "#3a424c", SC_SACK: "#c8ccc4"})],
-        "verdigris": [checks(vest, ["#5a6a2a", "#8a7a3a", "#3a4a2a"], size=0.9, sharp=0.95)]
-        + [exact({SC_COAT: "#2e3a22", SC_COAT_DK: "#1e2816", SC_TROUSERS: "#4a5034",
-                  SC_VEST: "#5a6a2a", SC_VEST_DK: "#3a4a1a"})]},
-    # parcel-gilt: bands of bright steel across the gold plate
-    "armour_statue": {"gilded": [stripes(hexes("#a8acb4") & mats("metal"), [None, None, "#d4d8de"], width=0.8,
-                                         axis="z", frame="model", sharp=0.95, mat="metal")]},
-    "mannequin": {"gilded": force(to(hexes("#c08c56"), "#d8ac4c", mat="metal"),  # gold-leafed limbs
-                                  to(hexes("#7e5434"), "#8a6a2a", mat="metal")),
-                  "verdigris": force(to(hexes("#c08c56"), "#7e8a68"))},  # weathered, lichened wood
-    "jack_lantern": {"gilded": force(to(hexes("#d8701c"), "#e2b84a", mat="metal"),  # a golden pumpkin
-                                     to(hexes("#a8500e"), "#9a7426", mat="metal"))},
+
+def enchant(name, glow, steel, gold=None):
+    """The magic rifle and sword: another enchantment (glow) and another enamel on the steel furniture."""
+    spec = {"#7ad0ff #8af0ff #5ad8ff": glow, "#1e2a5a": steel}
+    if gold:
+        spec["#d4a72c"] = (gold, "metal")
+    return own(name, spec)
+
+
+MODEL_SCHEMES = {
+    "armour_statue": [
+        own("parcel-gilt", {"#a8acb4 #9ca0a8": ("#c8a24a", "metal"), "#8a1e24": "#1e3a7a"},
+            stripes(hexes("#a8acb4") & mats("metal"), [None, None, "#d4d8de"], width=0.8, axis="z",
+                    frame="model", sharp=0.95, mat="metal")),
+        own("blackened", {"#a8acb4 #9ca0a8": ("#3e4046", "metal"), "#8a1e24": "#d8d2c4"}),
+        own("bronze", {"#a8acb4 #9ca0a8": ("#9a7040", "metal"), "#8a1e24": "#2e4a2e"}),
+    ],
+    "flying_book": [
+        own("green grimoire", {"#6a1a24 #3e0e16": "#1e4a2e", "#9a7aff": "#7aff9a", "#e8dcff": "#dcffe4"}),
+        own("blue tome", {"#6a1a24 #3e0e16": "#1e2a5a", "#9a7aff": "#7ad0ff", "#e8dcff": "#dcf4ff",
+                          "#d4a72c #c8a030": ("#c8ccd2", "metal")}),
+        own("black book", {"#6a1a24 #3e0e16": "#1a1618", "#9a7aff": "#ff5a3a", "#e8dcff": "#ffe0d0"}),
+    ],
+    "jack_lantern": [
+        own("white pumpkin", {"#d8701c #a8500e": "#e8e0cc", "#fff0a0": "#a0ffb0", "#2a2630 #1a1820": "#1e2a1e"}),
+        own("blue hubbard", {"#d8701c #a8500e": "#7a8a8e", "#fff0a0": "#8af0ff", "#2a2630 #1a1820": "#2a1a30"}),
+        own("green gourd", {"#d8701c #a8500e": "#5a7a2a", "#fff0a0": "#ffb070", "#2a2630 #1a1820": "#3a1e1e",
+                            "#4a5a24 #3e5a24": "#6a4a24"}),
+    ],
+    "magic_rifle": [enchant("ember", "#ff7a3a", "#4a0e0e"), enchant("verdant", "#7aff8a", "#0e3a1e"),
+                    enchant("void", "#c07aff", "#1a0e2a", gold="#c8ccd2")],
+    "magic_sword": [enchant("ember", "#ff7a3a", "#4a0e0e"), enchant("verdant", "#7aff8a", "#0e3a1e"),
+                    enchant("void", "#c07aff", "#1a0e2a", gold="#c8ccd2")],
+    "mannequin": [
+        own("ebony", {"#c08c56 #7e5434 #5e3a22": "#4a3226", "#2e2e30": ("#b08a3a", "metal")}),
+        own("birch", {"#c08c56 #7e5434 #5e3a22": "#e0d0b0", "#2e2e30": ("#a8acb4", "metal")}),
+        own("red lacquer", {"#c08c56 #7e5434 #5e3a22": ("#8a1e1e", "gloss")}),
+    ],
+    "marionette": [
+        own("harlequin blue", {"#5a1a2a #3a0e1a": "#1e3a7a"}),
+        own("jester green", {"#5a1a2a #3a0e1a": "#1e5a2e", "#2a2a3a": "#5a1a2a"}),
+        own("mourning black", {"#5a1a2a #3a0e1a": "#1a1618", "#d8b48a #a8784a": "#f0e0d4"}),
+    ],
+    "mimic": [
+        own("ebony chest", {"#6e4626 #8a5c34": "#24181a", "#4a4c50": ("#b08a3a", "metal")}),
+        own("sea chest", {"#6e4626 #8a5c34": "#5a6a6e", "#4a4c50": ("#7a4a2a", "metal"), "#6a4650 #3e2830": "#5a6a7a"}),
+        own("red lacquer", {"#6e4626 #8a5c34": ("#8a1e1e", "gloss"), "#4a4c50": ("#c8a040", "metal"),
+                            "#6a4650 #3e2830": "#4a3a5a"}),
+    ],
+    "scarecrow": [
+        # dressed for the harvest fair: a wine coat and a gold-and-crimson patchwork waistcoat
+        own("harvest fair", {SC_COAT: "#4a1424", SC_COAT_DK: "#2e0c16", SC_TROUSERS: "#2a2a3a",
+                             SC_VEST: "#8a1424", SC_VEST_DK: "#5a0c18"},
+            checks(vest, ["#c8962a", "#8a1424"], size=0.9, sharp=0.95)),
+        own("denim and gingham", {SC_COAT: "#2a3a5a", SC_COAT_DK: "#1e2a44", SC_TROUSERS: "#5a6a8a",
+                                  SC_VEST: "#c8c4b8", SC_VEST_DK: "#8a8a86"},
+            checks(vest, ["#e8e4da", "#3a5a9a"], size=0.7, sharp=0.95)),
+        own("grave rags", {SC_COAT: "#22262c", SC_COAT_DK: "#16191e", SC_TROUSERS: "#3a4048",
+                           SC_VEST: "#5a6470", SC_VEST_DK: "#3a424c", SC_SACK: "#c8ccc4"}),
+    ],
 }

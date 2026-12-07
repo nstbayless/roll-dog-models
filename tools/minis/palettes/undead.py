@@ -1,4 +1,7 @@
-"""The "undead" category (ghost, lich, plague ogre, vampires, zombies): frost, plague, blood moon.
+"""The undead category (ghost, lich, plague ogre, vampires, zombies; the skeletons are skeletons.py's).
+
+Each model has its own three schemes (MODEL_SCHEMES, built with own() from adventurers.py); the shared SCHEMES
+below are only a fallback for models added later.
 
 - frost: wights out of the ice. Blue-grey dead skin, rime-pale cloth over slate, capes and robes rimed white at the
   hem, silvered gold, ice-blue glows, frozen black blood, a snowfield.
@@ -14,6 +17,7 @@ Original paint: grey-green or pallid skin, bone (#d9cfb4), dark purple/black/gre
 red blood, dark dirt bases (#2a2724 rim).
 """
 from schemes import Scheme, hue, hexes, mats, base, figure, hsv, ramp, exact, lum, tag, camo, hem, darker
+from palettes.adventurers import own
 
 MEMBERS = dict(categories=("undead",), exclude=("skeleton", "skeleton_blunderbuss"))
 
@@ -72,10 +76,45 @@ SCHEMES = [
            ),
 ]
 
-OVERRIDES = {
-    # already the plague one: plague turns him a bruised, livid grey-violet so the bile boils stand out
-    "plague_ogre": {"plague": [exact({"#8a9468": "#8c7c8a", "#5e6a44": "#5e4e5e", "#6c7351": "#6a5a68"})]},
-    # already in the blood-moon colours: swap them, a black gown with crimson thorns and parasol
-    "vampire_lady": {"blood moon": [exact({"#5a0f22": "#1c161c", "#3a0814": "#121014",
-                                           "#16121a": "#8a0e20", "#0a080c": ("#5a0a16", "gloss")})]},
+
+GHOST = figure & ~mats("clear")
+
+MODEL_SCHEMES = {
+    "ghost": [
+        Scheme("grave-green", hsv(GHOST, h=140, ds=1.4)),
+        Scheme("violet wraith", hsv(GHOST, h=272, ds=1.5)),
+        Scheme("sepia phantom", hsv(GHOST, h=38, ds=1.6)),
+    ],
+    "lich": [
+        own("crimson lich", {"#140e1e #2a1e3a": "#2a0a0e", "#7affd8": "#ff5a3a", "#e8fff8": "#ffe8e0"}),
+        own("frost lich", {"#140e1e #2a1e3a": "#0e1a2a", "#7affd8": "#8ad8ff", "#e8fff8": "#eaf6ff",
+                           "#b8962a #d4a72c": ("#c0c6d0", "metal")}),
+        own("tomb lord", {"#140e1e #2a1e3a": "#0e2418", "#7affd8": "#b0ff5a", "#e8fff8": "#f4ffe0"}),
+    ],
+    "plague_ogre": [
+        own("grey rot", {"#8a9468 #6c7351 #3b3f2d": "#8e8c88", "#4a3e2a": "#2e2c2a"}),
+        own("bruise-purple", {"#8a9468 #6c7351 #3b3f2d": "#8a6a88", "#4a3e2a": "#3a3a2a"}),
+        own("jaundiced", {"#8a9468 #6c7351 #3b3f2d": "#b0a058", "#4a3e2a": "#3a3a3e", "#5e6a44": "#6a5a2a"}),
+    ],
+    "vampire": [
+        own("midnight", {"#3a1420": "#1a2a5a", "#141216": "#10141e"}),
+        own("old count", {"#141216": "#2a1214", "#e9ddd6 #8a2a2e #4c1719": "#cac2be", "#0f0d10": "#d8d4cc"}),
+        own("gilded", {"#3a1420": ("#a08030", "satin"), "#e9ddd6 #8a2a2e #4c1719": "#6a443c"}),
+    ],
+    "vampire_lady": [
+        own("white widow", {"#16121a #141016": "#d8d0d4"}),
+        own("violet", {"#5a0f22 #3a0814": "#4a1a6a", "#120c10": "#d8d4dc"}),
+        own("emerald", {"#5a0f22 #3a0814": "#0e4a2e", "#16121a #141016": "#0e1610", "#ece2e6 #6a0a18 #3a060d": "#7a5050"}),
+    ],
+    "zombie": [
+        own("drowned", {"#8e9a80 #6f7864 #3d4237": "#8aa0a8", "#8a8170": "#4a5a5a", "#3d4048": "#2a3438"}),
+        own("farmhand", {"#8e9a80 #6f7864 #3d4237": "#9a8a7a", "#8a8170": "#8a3a2a", "#3d4048": "#3a4a6a"}),
+        own("bruised", {"#8e9a80 #6f7864 #3d4237": "#9a8a9a", "#8a8170": "#d8d0c0", "#3d4048": "#1e1e22",
+                        "#3a3228": "#8a7a5a"}),
+    ],
+    "zombie_gunner": [
+        own("field grey", {"#6a6458": "#5a5e5a", "#3d4048": "#4a4e4a", "#8e9a80 #6f7864 #3d4237": "#9aa0a8"}),
+        own("khaki", {"#6a6458": "#8a7a4a", "#3d4048": "#6a5a3a", "#8e9a80 #6f7864 #3d4237": "#8a7a5a"}),
+        own("navy", {"#6a6458": "#2a3448", "#3d4048": "#1e2430", "#8e9a80 #6f7864 #3d4237": "#a89aa8"}),
+    ],
 }
