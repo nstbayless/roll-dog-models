@@ -1,4 +1,6 @@
-# roll-dog: procedural TTRPG miniatures
+# SDF code-generalted TTRPG miniatures
+
+(Pure LLM slop. But the models turned out okay.)
 
 Around 660 tabletop miniatures, each generated from Python code. Every figure is a function that places
 signed-distance primitives in a scene. The generator meshes the scene into a printable STL and a painted PLY,
