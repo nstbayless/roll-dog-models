@@ -1,0 +1,38 @@
+{
+  "camera": {
+    "position": [-5.656, -12.971, 24.073],
+    "focal_point": [-0.004, -1.25, 25.211],
+    "view_up": [-0.038, -0.079, 0.996],
+    "projection": "perspective",
+    "view_angle": 30.0
+  },
+  "light": {
+    "position": [-7.518, -27.905, 42.516],
+    "color": "#fff2de",
+    "intensity": 2.0
+  },
+  "ambient": {
+    "color": "#c6d0e4",
+    "intensity": 1.4
+  },
+  "background": "#454b58",
+  "background_top": "#68707f",
+  "aim": {
+    "yaw": -20.0,
+    "elev": -5.0,
+    "drop": 0.25,
+    "roll": 0.0,
+    "view_angle": 30.0,
+    "key_yaw": 10.0,
+    "key_elev": 32.0,
+    "key": "#fff2de",
+    "key_intensity": 2.0,
+    "ambient": "#c6d0e4",
+    "ambient_intensity": 1.4,
+    "bg": "#454b58",
+    "bg_top": "#68707f",
+    "at": [-0.004, -1.25, 26.961],
+    "fwd": [-0.09, -0.895, -0.437],
+    "size": 7.0
+  }
+}
