@@ -844,7 +844,7 @@ def skel_flamer(sc):
 
 
 # ---------------------------------------------------------------- vehicles
-def skel_apc_v(sc):
+def skel_apc_v(sc, crewed=False):
     """The bone-carriage: a giant ribcage for a hull over a coffin-wood tub on six iron-shod carriage wheels, a
     spine of vertebrae down the roof, a skull prow over a ram of grave slabs, burial shrouds hung on the flanks,
     brass funeral-carriage lamps, a bronze swivel gun on the roof behind a coffin lid, and smoking stacks."""
@@ -872,6 +872,8 @@ def skel_apc_v(sc):
     for i, y in enumerate(np.linspace(-9.0, 11.0, 8)):
         top = np.array([0, y, 16.0 - 0.012 * y * y])
         for s in (-1, 1):
+            if crewed and i == 6 and s < 0:  # a rib prised out of the roof: the captain's hatch
+                continue
             pts = [top, top + np.array([s * 3.6, 0.6, -0.2]), np.array([s * 6.4, y + 1.2, 12.0]),
                    np.array([s * 6.2, y + 1.6, 8.0])]
             sc.chain(pts, [0.55, 0.5, 0.45, 0.5], BONE, k=0.15)
@@ -896,6 +898,18 @@ def skel_apc_v(sc):
     sh = g + d * 2.8 - ZUP * 0.6
     coffin_shape(sc, sh, -d, ZUP, 1.9, 0.25, D)
     sc.capsule(sh - ZUP * 1.0, g - ZUP * 1.0, 0.18, None, S["metal"], k=0.03)
+    if crewed:
+        # the driver up front on a coachman's box ahead of the first rib, his shins down into the prow box
+        DX = 2.8
+        sc.box((DX, -10.9, 9.05), (1.5, 1.0, 0.85), 0.15, D, k=0.06)
+        sc.box((DX, -10.85, 10.1), (1.4, 0.95, 0.2), 0.18, C["LEATHER_DK"], k=0.08)
+        sc.box((DX, -10.0, 10.75), (1.45, 0.16, 0.9), 0.12, D, k=0.06)  # backrest, standing on the box
+        W = np.array([DX, -13.7, 11.3])
+        sc.capsule((DX, -15.2, 8.2), W - np.array([0, -0.2, 0.2]), 0.16, None, C["IRON"], k=0.03)
+        sc.torus(W, unit((0, -0.6, 1)), 0.9, 0.15, colour=C["WOOD"], k=0.03)
+        driver(sc, (DX, -11.1, 9.05), W, look="miner", seed=74)
+        # the captain kneeling on the deck, head and shoulders up through the gap, a spyglass to one eye
+        captain(sc, np.array([-3.3, 9.5, 8.2]), seed=75)
     ground_cut(sc)
     return _beast_fig({"head": g})
 
@@ -2639,7 +2653,15 @@ def _dress(sc, f, H, look, seed):
         sa.helmet(sc, H, "kettle")
     elif look == "miner":
         vest(sc, f, C["GREY"], buttons=C["IRON"])
+        mantle(sc, f, C["BROWN"], thick=0.22, noise=(0.04, 5, 0))  # a sapper's work smock over the bones
+        sleeves(f, C["BROWN"], to=0.75, cuff=C["LEATHER_DK"])
+        rag_belt(sc, f, C["LEATHER_DK"], front=(), back=(), knot=False)
         nasal_helm(sc, H, RUST, rim=RUST_DK)
+    elif look == "captain":  # a dead sea-captain: navy coat across the shoulders, crimson sash, laced tricorn
+        mantle(sc, f, C["NAVY"], thick=0.22, noise=(0.04, 5, 0))
+        sleeves(f, C["NAVY"], to=0.8, cuff=C["OCHRE"])
+        rag_belt(sc, f, C["CRIMSON"], front=(0.6,), back=(), seed=seed)
+        tricorn(sc, H, C["BLACK"], trim=C["GILT"])
 
 
 LEGS_OUT = (((-1.6, -5.2, 14.6), (-1.8, -9.4, 12.2), (0, -0.4, 1)), ((1.6, -5.2, 14.6), (1.8, -9.4, 12.2), (0, -0.4, 1)))
@@ -2679,6 +2701,28 @@ def stander(sc, grip, grip2, d, floor, look="pirate", seed=0):
     return f
 
 
+def captain(sc, V, seed=0, yaw=0.0):
+    """A skeleton kneeling on a deck at vehicle point V (its feet's floor), facing -Y turned by yaw, a brass
+    spyglass held to one eye in both hands."""
+    st, toF, dirF = _crew_block(sc, V, np.array([0, 0.0, 3.0]), yaw)
+    pose = (((-1.5, -5.0, 8.6), (-1.6, -4.8, 3.85), (-0.1, -1, 0)), ((1.7, 0.4, 3.5), (1.8, 5.0, 4.0), (0, 0.45, -0.9)))
+    with st:
+        f = sa.Figure_(sc, lean=0.3, head_tilt=-0.05, head_turn=-0.1, drop=7.5)
+        H = host_body(sc, f, pose, lifted=(L,))
+        fw, up = unit(H.fw - H.up * np.dot(H.fw, H.up)), H.up
+        eye = H.p(-0.5, -1.35, 0.15)
+        place_hand(f, R, eye + fw * 1.0 - up * 0.4, fw, (0, 0, 1), "grip", pole=(-1, 0.2, -1))
+        place_hand(f, L, eye + fw * 2.7 - up * 0.5, fw, (0, 0, 1), "grip", pole=(1, 0.2, -1))
+        BR = C["BRONZE"]
+        for a, b, r in ((0.0, 1.0, 0.24), (0.95, 2.1, 0.32), (2.05, 4.2, 0.42)):  # three drawn brass sections
+            sc.capsule(eye + fw * a, eye + fw * b, r, r, BR, k=0.03)
+            sc.torus(eye + fw * b, fw, r + 0.03, 0.07, colour=BR, k=0.02)
+        sc.cylinder(eye + fw * 2.7, fw, 0.47, 0.5, 0.04, C["LEATHER_DK"], k=0.02)  # leather wrap
+        sc.cylinder(eye + fw * 4.4, fw, 0.46, 0.3, 0.03, BR, k=0.02)  # sun hood
+        _dress(sc, f, H, "captain", seed)
+    return f
+
+
 from vehicles import _mk  # noqa: E402
 
 SKELHOST = {
@@ -2694,9 +2738,14 @@ SKELHOST = {
     "skel_tanker": _mk(skel_tanker_v),
     "skel_jeep_crewed": _mk(skel_jeep_v, True),
     "skel_car_crewed": _mk(skel_car_v, True),
+    "skel_apc_crewed": _mk(skel_apc_v, True),
 }
-for _k in ("skel_jeep_crewed", "skel_car_crewed"):
+for _k in ("skel_jeep_crewed", "skel_car_crewed", "skel_apc_crewed"):
     SKELHOST[_k].__doc__ = {"skel_jeep_crewed": "The funeral buggy crewed: a dead aviator in leather flying coat, "
                             "helmet and goggles at the wheel, a dead pirate kneeling at the swivel gun.",
                             "skel_car_crewed": "The hearse with a dead undertaker sat up on the open coachman's box "
-                            "in front of the roof, hands on the wheel, crape streaming off his top hat."}[_k]
+                            "in front of the roof, hands on the wheel, crape streaming off his top hat.",
+                            "skel_apc_crewed": "The bone-carriage crewed: a dead sapper in a rusty nasal helm on a "
+                            "coachman's box at the wheel behind the skull prow, and a dead sea-captain in a laced "
+                            "tricorn kneeling inside the ribcage, head and shoulders up through a gap where a rib "
+                            "was prised out, a brass spyglass to his eye."}[_k]
