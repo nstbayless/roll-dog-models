@@ -1686,22 +1686,26 @@ def golem(sc):
         sc.ellipsoid((a + b) / 2, (r, r * 0.88, np.linalg.norm(b - a) / 2 + r * bulge), colour,
                      axes=perp_frame(unit(b - a)), k=k)
 
-    # striding in, leaning hard forward, one fist raised high to smash down, the other swinging low
-    for hip, kn, an, toe in (((2.0, 0.2, 12.2), (2.6, -2.3, 8.4), (2.8, -2.9, 4.7), (2.9, -3.6, 3.9)),
-                             ((-2.0, 0.6, 12.2), (-2.4, 1.6, 7.9), (-2.7, 3.3, 4.7), (-2.8, 3.0, 3.8))):
+    # idle and slouching: weight settled on the left leg (that hip a touch higher), the right knee eased
+    # forward; the back hunched, shoulders dropped and rolled forward, arms hanging heavy to the knees
+    for hip, kn, an, toe in (((2.1, 0.3, 12.5), (2.3, -0.4, 8.4), (2.4, 0.0, 4.7), (2.5, -0.7, 3.9)),
+                             ((-1.9, 0.3, 11.9), (-2.6, -1.1, 8.0), (-3.0, -0.5, 4.7), (-3.2, -1.2, 3.85))):
         slab(hip, kn, 1.7, ROCK_DK)
         sc.sphere(kn, 1.25, ROCK, k=0.4)
         slab(kn, an, 1.35, ROCK)
         sc.ellipsoid(toe, (1.5, 2.0, 0.95), ROCK_DK, k=0.35)
-    sc.ellipsoid((0, 0.3, 13.3), (2.9, 2.0, 2.0), ROCK_DK, k=0.8)        # pelvis
-    sc.ellipsoid((0, -0.3, 16.7), (2.8, 2.1, 2.4), ROCK, k=0.8)          # midriff
-    sc.ellipsoid((0, -1.0, 20.1), (4.3, 2.7, 2.6), ROCK, k=0.9)          # chest, thrust forward
-    shR, shL = np.array([-4.3, -0.3, 22.2]), np.array([4.4, -1.7, 20.9])
+    sc.ellipsoid((0.3, 0.3, 12.9), (2.9, 2.0, 2.0), ROCK_DK, k=0.8,
+                 axes=((0.985, 0, 0.17), (0, 1, 0)))                   # pelvis, cocked up over the left leg
+    sc.ellipsoid((0.1, -0.4, 16.3), (2.8, 2.1, 2.4), ROCK, k=0.8)          # midriff
+    sc.ellipsoid((0, -1.3, 19.6), (4.3, 2.7, 2.6), ROCK, k=0.9,
+                 axes=((1, 0, 0), (0, 0.9, 0.44)))                     # chest, sagging forward
+    sc.ellipsoid((0, 0.9, 21.7), (3.4, 2.1, 1.9), ROCK, k=0.9)           # hunched upper back
+    shR, shL = np.array([-4.3, -1.9, 20.6]), np.array([4.3, -2.0, 20.1])
     for sh in (shR, shL):
         sc.sphere(sh, 1.9, ROCK, k=0.5)
         sc.ellipsoid(sh + (0, 0, 1.2), (1.4, 1.2, 0.5), MOSS, k=0.4, noise=(0.1, 4, 0))
-    elR, fistR = np.array([-5.7, 0.3, 25.8]), np.array([-3.4, -1.7, 28.8])   # hammer fist overhead
-    elL, fistL = np.array([5.7, -3.4, 17.6]), np.array([4.7, -6.0, 15.6])    # swinging low and forward
+    elR, fistR = np.array([-5.8, -1.0, 15.6]), np.array([-5.5, -2.8, 10.4])   # hanging loose and heavy,
+    elL, fistL = np.array([5.9, -1.2, 15.1]), np.array([5.5, -2.5, 9.9])      # knuckles down by the knees
     for sh, el, fist in ((shR, elR, fistR), (shL, elL, fistL)):
         slab(sh, el, 1.25, ROCK_DK)
         slab(el, fist, 1.5, ROCK)
@@ -1709,16 +1713,20 @@ def golem(sc):
         a = unit(fist - el)
         u, _ = perp_frame(a)
         sc.capsule(fist + a * 1.1 + u * 0.8, fist + a * 1.1 - u * 0.8, 0.55, None, ROCK_DK, k=0.4)  # knuckles
-    for c, r in (((-1.6, 1.9, 21.2), (1.5, 0.8, 1.2)), ((1.4, 2.0, 20.4), (1.3, 0.8, 1.1)),
-                 ((0.0, 1.6, 17.2), (1.4, 0.7, 1.0))):  # heavy slabs of stone across the back
+    for c, r in (((-1.6, 2.6, 22.0), (1.5, 0.8, 1.2)), ((1.5, 2.7, 21.3), (1.3, 0.8, 1.1)),
+                 ((0.0, 1.8, 17.5), (1.4, 0.7, 1.0))):  # heavy slabs of stone across the back
         sc.ellipsoid(c, r, ROCK, k=0.8)
-    head = np.array([0, -2.6, 23.0])  # sunk forward between the shoulders
+    head = np.array([0, -3.6, 21.4])  # hanging forward and low, below the hunch of the back
+    cp, sp = np.cos(0.28), np.sin(0.28)  # chin dipped
+
+    def hd(x, y, z):
+        return head + (x, y * cp - z * sp, z * cp + y * sp)
     sc.ellipsoid(head, (1.4, 1.35, 1.25), ROCK_DK, k=0.6)
-    sc.capsule(head + (-1.05, -1.0, 0.55), head + (1.05, -1.0, 0.55), 0.4, None, ROCK_DK, k=0.3)  # brow
+    sc.capsule(hd(-1.05, -1.0, 0.55), hd(1.05, -1.0, 0.55), 0.4, None, ROCK_DK, k=0.3)  # brow
     for s in (-1, 1):
-        socket_eye(sc, head + (s * 0.52, -1.25, 0.1), 0.3, RUNE)
-    sc.box((0.4, -3.6, 19.8), (1.6, 0.4, 0.06), 0.02, None, axes=((0.8, 0, 0.6), (0, 1, 0)), op="s", k=0.04)  # crack
-    for (x, z) in ((-1.6, 19.2), (-0.8, 19.6), (0.8, 19.6), (1.6, 19.2)):  # rune row across the chest
+        socket_eye(sc, hd(s * 0.52, -1.25, 0.1), 0.3, RUNE)
+    sc.box((0.4, -3.6, 18.7), (1.6, 0.4, 0.06), 0.02, None, axes=((0.8, 0, 0.6), (0, 1, 0)), op="s", k=0.04)  # crack
+    for (x, z) in ((-1.6, 18.3), (-0.8, 18.7), (0.8, 18.7), (1.6, 18.3)):  # rune row across the chest
         q = sc.surface((x, -8, z))
         if q is not None:
             sc.point(q, RUNE, mat="glow")
