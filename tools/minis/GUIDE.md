@@ -81,9 +81,9 @@ base; rusty robots do.
 
 `uv run tools/minis/web.py [names...]` exports the browser viewer into `site/` (gitignored); its sources are
 `tools/minis/web/`. It needs VTK and the built model outputs, so run it on dandy or spekkio. With names, only those
-models are redone. Never commit `site/`: `tools/minis/publish_pages.sh dandy:/tmp/minis-web/site` (or a local folder) uploads it as `site.tar` on the
-`site` release and starts `.github/workflows/pages.yml`, which deploys it to GitHub Pages. It acts as the `nstbayless` gh account whichever account is active. Pages serves at most
-1 GB, so keep the site under ~900 MB.
+models are redone. Never commit `site/` to `main`: `tools/minis/publish_pages.sh dandy:/tmp/minis-web/site` (or a local
+folder) copies it into a throwaway repository and force-pushes it as the single commit of the `gh-pages` branch, which
+GitHub Pages serves as a plain static site (no Actions). Pages serves at most 1 GB, so keep the site under ~900 MB.
 
 ## pfp cam (portrait thumbnails)
 
