@@ -119,7 +119,7 @@ function showCategories() {
   }
   performance.mark('cats-shown');
   html += `<p class="hint">${total} models. In a model: drag to turn, pinch or scroll to zoom, two fingers or right-drag to pan;
-    swipe or Left/Right for the next model; c cycles colour schemes; v switches between the 3D mesh and pre-rendered
+    the arrow buttons or Left/Right for the next model; c cycles colour schemes; v switches between the 3D mesh and pre-rendered
     flat views (lighter, for slow phones); Esc goes back.</p>`;
   page.innerHTML = html;
   gridCleanup = watchThumbs(page);
@@ -882,20 +882,6 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
   } else if (e.key === '/') { e.preventDefault(); search.focus(); }
   else if (e.key === 'Escape' && route && route.kind !== 'cats') location.hash = '#/';
-});
-
-// swipe left / right on the model: a quick, mostly horizontal one-finger flick
-let sw = null;
-view.addEventListener('pointerdown', (e) => {
-  sw = e.pointerType === 'touch' && e.isPrimary && !e.target.closest('#controls')
-    ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
-});
-addEventListener('touchstart', (e) => { if (sw && e.touches.length > 1) sw = null; }, { passive: true });
-view.addEventListener('pointerup', (e) => {
-  if (!sw || !e.isPrimary) return;
-  const dx = e.clientX - sw.x, dy = e.clientY - sw.y, dt = performance.now() - sw.t;
-  sw = null;
-  if (dt < 300 && Math.abs(dx) > 70 && Math.abs(dy) < 0.5 * Math.abs(dx)) step(dx < 0 ? 1 : -1);
 });
 
 // ---------------------------------------------------------------- start
