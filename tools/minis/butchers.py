@@ -597,6 +597,126 @@ def bale_hook(sc, g, h, b, colour="#4a4646", handle="#5a3d25", s=1.0):
     return pts[-1]
 
 
+def _settle(sc, P, clear, snap=False):
+    """Move points along the scene's normal until they sit `clear` outside its surface (snap: also pull points
+    that float further out back down onto it)."""
+    from sdf import eval_list
+    P = np.array(P, float)
+    dist = lambda X: eval_list(sc.table, X.astype(np.float32)).astype(float)  # noqa: E731
+    e = np.eye(3) * 0.03
+    for _ in range(8 if snap else 6):
+        d0 = dist(P)
+        n = np.stack([dist(P + e[c]) - dist(P - e[c]) for c in range(3)], axis=1)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
+        P = P + n * ((clear - d0) if snap else np.maximum(clear - d0, 0))[:, None]
+    return P
+
+
+def _sheet(sc, G, colour, thick, noise, k=0.22, clear=0.3):
+    """A cloth sheet through a grid of points G (n, m, 3): one thin rounded plate per cell, blended together."""
+    G = np.array(G, float)
+    for _ in range(2):  # relax the grid so neighbouring plates meet without ridges
+        G[1:-1] = (G[:-2] + 2 * G[1:-1] + G[2:]) / 4
+        G[:, 1:-1] = (G[:, :-2] + 2 * G[:, 1:-1] + G[:, 2:]) / 4
+    if clear:  # push the sheet's mid-surface out of the body along its normal, so it rests on top of it
+        G = _settle(sc, G.reshape(-1, 3), clear).reshape(G.shape)
+    for i in range(G.shape[0] - 1):
+        for j in range(G.shape[1] - 1):
+            p00, p10, p01, p11 = G[i, j], G[i + 1, j], G[i, j + 1], G[i + 1, j + 1]
+            a, b = (p10 - p00 + p11 - p01) / 2, (p01 - p00 + p11 - p10) / 2
+            la, lb = np.linalg.norm(a), np.linalg.norm(b)
+            if la < 1e-3 or lb < 1e-3:
+                continue
+            with sc.detail(0.15):  # small plates: sample their faces, not just their (rounded-off) corners
+                sc.box((p00 + p10 + p01 + p11) / 4, (la / 2 + 0.06, lb / 2 + 0.06, thick), 0.08, colour,
+                       axes=(a, b), k=k, sharp=0.9, noise=noise)
+
+
+def hung_apron(sc, f, colour, strap, waist=18.4, hem=9.6, W=2.45, flare=0.035, slope=0.55, folds=(0.16, 1.3),
+               bib_top=23.1, bib_w=2.0, seed=0, noise=(0.025, 5, 0)):
+    """A heavy apron that hangs on the body under gravity, for figures whose legs break the line of a cone skirt.
+    Each vertical strip of the skirt drops plumb from the waistband, rests on whatever it meets (belly, a raised
+    thigh, a knee) and falls straight again below it; between supports it tents across (`slope`). Every strip has
+    the same cloth length, so the hem rides up over a lifted leg. The bib is laid row by row on the chest, the
+    neck strap goes round the back of the neck, and the waist ties are knotted in a bow at the back."""
+    rng = np.random.default_rng(seed)
+    c0 = f.t(0, 0, waist)
+    fw = f.t(0, -1, waist) - c0
+    fw = unit(np.array([fw[0], fw[1], 0.0]))
+    rx = np.array([-fw[1], fw[0], 0.0])  # toward the figure's left (+X when facing -Y)
+    zt, zb = c0[2] + 0.15, hem - f.drop
+    zs = np.arange(zt, zb - 4.0, -0.25)
+    us = np.linspace(-1, 1, int(2 * W / 0.27) + 1)
+
+    def probe(u, z):
+        p = np.array([c0[0], c0[1], z]) + rx * u
+        q = sc.surface(p + fw * 9, -fw, reach=10)
+        return -np.inf if q is None else float(np.dot(q - p, fw))
+    U = np.outer(1 + flare * (zt - zs), us * W).T  # strips flare a little toward the hem: (n_u, n_z)
+    d = np.array([[probe(U[i, j], z) for j, z in enumerate(zs)] for i in range(len(us))])
+    D = np.maximum.accumulate(d, axis=1)  # plumb: never further back than anything above
+    D[:, 0] = np.where(np.isfinite(D[:, 0]), D[:, 0], -np.inf)
+    T = np.max(D[None, :, :] - slope * np.abs(U[:, None, :] - U[None, :, :]), axis=1)  # tents across the gaps
+    T = np.maximum(np.maximum.accumulate(T, axis=1), d)
+    T[:, 1:-1] = np.maximum((T[:, :-2] + 2 * T[:, 1:-1] + T[:, 2:]) / 4, d[:, 1:-1])  # soften the corners
+    wrap = 0.35 * np.abs(us) ** 3  # the side edges turn back toward the hips
+    fz = np.clip((zt - zs) / 3.0, 0, 1)
+    length = zt - zb
+    grid = []
+    for i, u in enumerate(us):
+        fold = folds[0] * np.sin(2 * np.pi * U[i] / folds[1] + 0.7) * fz
+        dep = T[i] + 0.3 + fold - wrap[i] * fz
+        pts = np.array([np.array([c0[0], c0[1], z]) + rx * U[i, j] + fw * dep[j] for j, z in enumerate(zs)])
+        s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        extra = np.interp(zb, zs[::-1], s[::-1]) - length  # cloth spent going round a thigh or knee
+        Li = length + 0.55 * extra + 0.2 * np.sin(2.3 * i + 0.5) + rng.uniform(-0.12, 0.12) - 0.25 * abs(u) ** 2
+        sk = np.linspace(0, Li, 28)
+        grid.append(np.stack([np.interp(sk, s, pts[:, c]) for c in range(3)], axis=1))
+    _sheet(sc, np.array(grid), colour, 0.15, noise)
+    # the bib, laid on the chest row by row
+    bk = lambda z: unit(f.t(0, 1, z) - f.t(0, 0, z))  # noqa: E731
+
+    def front(x, z, out=0.26):
+        q = sc.surface(f.t(x, -8, z), bk(z), reach=8)
+        return None if q is None else q - bk(z) * out
+    rows = []
+    for z in np.arange(waist - 0.1, bib_top, 0.3):
+        w_ = bib_w * (1.0 + 0.1 * max(waist + 0.8 - z, 0)) - 0.3 * max(z - bib_top + 1.0, 0.0)
+        pts = [front(x, z) for x in np.linspace(-w_, w_, 9)]
+        if all(p is not None for p in pts):
+            rows.append(pts)
+    _sheet(sc, np.array(rows).transpose(1, 0, 2), colour, 0.15, noise, k=0.14, clear=0)
+    top, nk = rows[-1], f.J["neck"]
+    # the neck strap: from each top corner up beside the neck and round the nape, settled onto the hood
+    nb = np.array([-fw[0], -fw[1], 0.0])  # toward the back
+    nape = np.array([nk[0], nk[1], nk[2] + 0.3]) + nb * 1.0
+    path = []
+    for p in (top[0], top[-1]):  # the figure's right corner, then the left one
+        v = np.array([p[0] - nk[0], p[1] - nk[1], 0.0])
+        a0, r0_ = np.arctan2(v[1], v[0]), np.linalg.norm(v)
+        a1 = np.arctan2(nb[1], nb[0])
+        da = (a1 - a0 + np.pi) % (2 * np.pi) - np.pi  # round the side of the neck the corner is on
+        side = []
+        for t in np.linspace(0, 1, 10):
+            a, r_ = a0 + da * t, r0_ + (1.0 - r0_) * min(t * 1.6, 1.0)
+            z = p[2] + (nape[2] - p[2]) * min(t * 1.4, 1.0)
+            side.append(np.array([nk[0] + r_ * np.cos(a), nk[1] + r_ * np.sin(a), z]))
+        path.append(side)
+    pts = _settle(sc, np.array(path[0] + path[1][::-1][1:]), 0.12, snap=True)
+    sc.chain(list(pts), [0.17] * len(pts), strap, k=0.08)
+    # the waist ties, knotted in a bow at the back
+    q = sc.surface(f.t(0, 6, waist), -bk(waist), reach=6)
+    if q is not None:
+        kn = q + bk(waist) * 0.1
+        sc.ellipsoid(kn, (0.3, 0.22, 0.25), strap, k=0.08)
+        for s_ in (-1, 1):
+            side = rx * s_
+            sc.torus(kn + side * 0.45 + bk(waist) * 0.08, unit(bk(waist) + side * 0.3), 0.32, 0.1, colour=strap, k=0.05)
+            e = sc.surface(kn + side * 0.5 + bk(waist) * 3 + (0, 0, -2.0), -bk(waist), reach=4)
+            e = kn + side * 0.5 + (0, 0, -2.0) if e is None else e + bk(waist) * 0.12
+            sc.chain([kn, kn + side * 0.25 + (0, 0, -0.6) + bk(waist) * 0.1, e], [0.13, 0.12, 0.1], strap, k=0.05)
+
+
 def ct_butcher(sc):
     """The cult's flayer in an ecstatic stork dance: up on one foot, the other knee jerked high, head thrown back,
     both arms flung up wide, a giant butcher's knife in one fist and a long butcher's hook in the other. A stiff
@@ -615,16 +735,30 @@ def ct_butcher(sc):
     ct.grip_on(f, L, f.J["shoulderL"] + rot(f, (4.2, -0.5, 4.2)), hL, rot(f, (0, 1, 0)), pole=(1, 0.3, -0.6))
     ct.finish(sc, f, flare=0.5)
     LEA = "#c4b08e"
-    apron(sc, f, LEA, strap=C["ROPE"], hem=10.2, r0=3.2, r1=2.55, squash=1.15, bib_out=2.45, noise=(0.04, 5, 0))
-    gore(sc, f, seed=seed, n=6)
+    apron(sc, f, LEA, strap=C["ROPE"], bib=False, panel=False)  # just the rope belt
+    hung_apron(sc, f, LEA, C["ROPE"], hem=10.2, seed=seed)
+    rng = np.random.default_rng(seed)  # old blood caked down the apron: painted on, as the cloth turns over the thigh
+    bk = unit(f.t(0, 1, 18) - f.t(0, 0, 18))
+    xs, zs = (-1.4, -0.8, -0.2, 0.4, 1.0, 1.6), (12.0, 13.7, 15.4, 17.1, 18.8, 20.5)
+    for i in range(6):
+        x, z = xs[i] + rng.uniform(-0.3, 0.3), zs[(i * 3) % 6] + rng.uniform(-0.5, 0.5)
+        q = sc.surface(f.t(x, -7, z), bk, reach=9)
+        if q is None:
+            continue
+        sd = unit(np.cross(bk, (0, 0, 1)))  # lie flat on the cloth: its slope found by a second probe just above
+        dz_ = sc.surface(q + (0, 0, 0.3) - bk * 1.5, bk, reach=3)
+        up = unit((dz_ - q) if dz_ is not None else np.array([0, 0, 1.0]))
+        nrm = unit(np.cross(up, sd)) if np.dot(np.cross(up, sd), bk) < 0 else -unit(np.cross(up, sd))
+        sc.ellipsoid(q - nrm * 0.07, (0.55 * rng.uniform(0.7, 1.1), 0.12, 0.8 * rng.uniform(0.7, 1.2)), (BLOOD_DK, BLOOD)[i % 2],
+                     axes=(sd, nrm), k=0.05, noise=(0.05, 7, 1))
     fw = unit(f.t(0, -1, 21) - f.t(0, 0, 21))
     q = sc.surface(f.t(0, -6, 21.0), -fw, reach=7)
     if q is not None:  # the Ninth Eye daubed in blood on the bib
         rx = unit(f.t(1, 0, 21) - f.t(0, 0, 21))
-        eye = [q + rx * 1.1 * np.cos(a) + np.array([0, 0, 0.55]) * np.sin(a) * (1 if a < np.pi else 1) - fw * 1.0
+        eye = [q + rx * 1.1 * np.cos(a) + np.array([0, 0, 0.55]) * np.sin(a) * (1 if a < np.pi else 1) + fw * 1.0
                for a in np.linspace(0, 2 * np.pi, 13)]
-        sc.daub(eye, fw, BLOOD_LT, width=0.18, spacing=0.05)
-        sc.daub([q - fw + np.array([0, 0, 0.18]), q - fw - np.array([0, 0, 0.18])], fw, BLOOD_LT, width=0.4,
+        sc.daub(eye, -fw, BLOOD_LT, width=0.18, spacing=0.05)
+        sc.daub([q + fw + np.array([0, 0, 0.18]), q + fw - np.array([0, 0, 0.18])], -fw, BLOOD_LT, width=0.4,
                 spacing=0.05)
     with sc.scaled(1.45, pivot=f.J["gripR"].copy()):
         butcher_knife(sc, f.J["gripR"], hR, rot(f, (-0.2, -1, 0)), L=4.4, W=1.35, steel=C["BLADE"],
@@ -633,7 +767,13 @@ def ct_butcher(sc):
         bale_hook(sc, f.J["gripL"], hL, rot(f, (0.4, -0.6, -0.6)), colour=C["IRON"], handle=C["BRASS_DK"])
     for x, ln in ((-2.2, 1.8), (-1.0, 2.6), (2.4, 2.2)):  # hooks swinging on chains off the rope belt
         a = f.t(x, -1.3 if abs(x) < 2 else -0.6, 17.2)
-        hook_chain(sc, a, a + (0, -0.15, -ln), C["IRON"], s=0.9, out=rot(f, (np.sign(x) * 0.3, -1, 0)))
+        hz = unit(np.array([fw[0], fw[1], 0.0]))  # hung plumb in front of the apron, clear of where it bulges
+        qs = [sc.surface(np.array([a[0], a[1], a[2] - dz]) + hz * 6, -hz, reach=8) for dz in np.linspace(0, ln + 0.6, 6)]
+        dep = [float(np.dot(q - a, hz)) for q in qs if q is not None]
+        top = a if qs[0] is None else qs[0] + hz * 0.05
+        d0 = float(np.dot(top - a, hz))
+        b = a + hz * min((max(dep) if dep else 0.0) + 0.45, d0 + 0.8) + (0, 0, -ln)
+        hook_chain(sc, top, b, C["IRON"], s=0.9, out=rot(f, (np.sign(x) * 0.3, -1, 0)))
     with sc.part("base"):
         pool(sc, (-1.0, -4.5), n=6, seed=seed)
     return f
