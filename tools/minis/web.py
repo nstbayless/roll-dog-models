@@ -1,38 +1,39 @@
 #!/usr/bin/env python3
-"""Static HTML5 viewer for the minis: exports every whole model in models/original to a small web site.
+"""Static HTML5 viewer for the minis: exports every whole model in models/original to a static web site.
 
-    uv run tools/minis/web.py [--out site] [names...] [--no-thumbs] [--no-meshes] [--jobs 6]
+    uv run tools/minis/web.py [--out site] [names...] [--no-thumbs] [--no-meshes] [--jobs 3]
+                              [--part K/N] [--stats FILE] [--vendor] [--js-dir DIR]
 
-With names, only those models' meshes and thumbnails are (re)made; the index and app files are always rewritten.
-Output (default site/ at the repo root, generated and untracked):
+With names, only those models' meshes and thumbnails are (re)made; the index and app files are always
+rewritten. --part K/N takes every N-th model from the K-th (to split the work across hosts). Output (default site/
+at the repo root, generated and untracked; every path relative, so it works from any subpath):
 
     index.html app.js worker.js style.css   the app (copied from tools/minis/web/)
     lib/three.min.js                         three.js classes the app uses + OrbitControls, bundled (vendor())
     lib/meshopt_decoder.mjs                  meshoptimizer's decoder (wasm inside), used by the worker
     lib/inflate.mjs                          fflate's inflate, for browsers without DecompressionStream
-    index.json                               categories in the Python viewer's order, model names, sizes
+    index.json                               categories in the Python viewer's order, names, mesh sizes + hashes, impostor layout
     m/<name>.bin                             the mesh (format below)
     t/<name>.webp                            200 px 3/4 front thumbnail, rendered and lit like the previews
+    .nojekyll                                (GitHub Pages: serve files as they are)
 
 Categories follow viewer.py exactly (registry(), load_categories(), category(), the army-first rank), minus the
 halo models and category. The top level is split into "Armies" and the themed categories.
 
-Mesh: the slim display .ply (a subset of the master's vertices, with its .schemes.npz) is reduced with slim.simplify
-(meshoptimizer simplify_with_attributes weighing the original paint, every colour scheme, material and normals) to
-the triangle count that fits the model's byte budget (budget()). Each vertex carries one palette index into a joint
-palette: an entry holds a colour + material for the original paint and for each scheme. Plain per-paint palettes
-(.pal.npz) would lose the soft blends between paints (5-14 % of vertices off by more than 24/255), so the entries
-are k-means clusters of the vertices' (original, scheme 1..3) colour tuples, kept apart by material tuple.
+Mesh: the whole slim display .ply (export_mesh(): slim.py keeps triangles wherever shape or paint changes faster than
+its 0.01 mm TAU, so it is the visually lossless mesh), positions quantised to <= STEP_MM, reduced only if over its
+ceiling (CAP, or CAP_BIG for is_big() models). Each vertex carries one palette index into a joint palette: an entry
+holds a colour + material for the original paint and for each scheme. Plain per-paint palettes (.pal.npz) would lose
+the soft blends between paints (5-14 % of vertices off by more than 24/255), so the entries are k-means clusters of
+the vertices' (original, scheme 1..3) colour tuples, kept apart by material tuple.
 
-File m/<name>.bin, all little endian, the whole of it deflate-raw compressed (the browser inflates it while it
-streams in, DecompressionStream):
-    "MW1\\n", u32 header length, header JSON:
-        nv, nt, lo[3], step (position = lo + q * step), S (schemes incl. the original), K (palette entries),
-        mats (material names), chunks: [[new vertices, triangles, vertex bytes, index bytes], ...]
+File m/<name>.bin, all little endian, the whole of it deflate-raw compressed (the browser inflates it in a worker):
+    "MW1\n", u32 header length, header JSON:
+        nv, nt, lo[3], hi[3], step (position = lo + q * step), S (schemes incl. the original), K (palette entries),
+        mats (material names), vb / ib (encoded byte lengths)
     palette: K * S * 4 bytes (r, g, b, material id), entry-major
-    per chunk: meshopt vertex buffer of its new vertices (stride 8: u16 x, y, z, palette index), then its meshopt
-    index buffer (indices into all vertices so far). Chunks run bottom to top (triangle centroid height), so the
-    model rises from its base as it streams in.
+    meshopt vertex buffer (stride 8: u16 x, y, z, palette index; first-use order), then the meshopt index buffer.
+    Triangles run in BANDS height bands, bottom to top, so the app's growing draw range builds the model up.
 """
 import argparse
 import json
@@ -56,10 +57,14 @@ APP = HERE / "web"
 SKIP = {"spartan", "cortana"}  # halo models: not shown
 SKIP_CATS = {"halo"}
 BANDS = 4  # see encode(): 4 bands cost +0.8 % bytes over the optimiser's own order (8: +2.7 %, 16: +5.2 %)
-K_MAX = 128  # palette entries: 256 cost ~4 % more bytes for blends 1.8 % -> 0.4 % of vertices off by >24/255
-BUDGET_SCALE = 1.14  # calibrated so the meshes total ~32.7 MB (1.0: 28.1 MB, 1.1: 31.6 MB; 845 models)
-ERR_HI = 0.18  # (the 90th percentile at scale 1.0; vehicles, decal-heavy figures) simplification error (mm, meshoptimizer's shape + weighted paint/normal error) above which ...
-ERR_BOOST = 1.4  # ... a model gets up to this much more budget (sqrt of the error ratio)
+K_MAX = 512  # joint palette entries: on the full slim meshes 128 / 256 / 512 leave 2-6 / 0.3-2.2 / 0.1-0.8 % of vertices off by >12/255
+STEP_MM = 0.004  # position quantisation step at most (mm): well under slim.py's TAU of 0.01 mm
+CAP = 400_000  # mesh file ceiling (bytes) for a normal model ...
+CAP_BIG = 900_000  # ... and for vehicles and big / special models (is_big)
+VEHICLE = ("tank", "jeep", "apc", "car", "tanker", "bus", "catapult", "bike", "cavalry", "rider", "crewed", "chariot",
+           "skater", "emplacement", "turret")
+BIG_TRIS = 120_000  # slim triangles above which a model counts as big (decal-heavy centrepieces)
+BIG_DIAG = 70.0  # mm: bounding-box diagonal above which a model counts as big (a 25 mm-base figure is ~35-50)
 NAMES_PRE = {"lg": "Legion", "sq": "Squad", "rd": "Raider", "ma": "Marine", "pa": "Power armour", "ct": "Cultist",
              "fmr": "Misremembered", "skel": "Skeleton", "orc": "Orc", "elf": "Elf", "kobold": "Kobold",
              "goblin": "Goblin", "fae": "Fae", "rb": "Rust bot", "fl": "Flower"}
@@ -231,59 +236,50 @@ def pack(body):
     return c.compress(body) + c.flush()
 
 
-def budget(slim_tris, scale=None):
-    """Bytes for a model: more for detailed models (slim.py's own triangle count says how much shape and paint
-    detail there is: 21k-136k, median 77k), 10 KB + 0.29 B per slim triangle, within 16..60 KB: a median figure
-    ~32 KB (~10k triangles), a decal-heavy vehicle ~48 KB, a plain slime ~18 KB; ~28 MB for all 843."""
-    s = BUDGET_SCALE if scale is None else scale
-    return int(s * min(60_000, max(16_000, 10_000 + 0.29 * slim_tris)))
+def is_big(name, V, F):
+    """Vehicles, mounts / riders, crewed weapons and big or very detailed models get the higher ceiling."""
+    words = name.split("_")
+    diag = float(np.linalg.norm(V.max(0) - V.min(0)))
+    return any(w in VEHICLE for w in words) or len(F) > BIG_TRIS or diag > BIG_DIAG
 
 
-def export_mesh(name, out, target=None, scale=None, verbose=True):
-    """Reduce + encode to fit the budget; writes out/m/<name>.bin. Returns stats dict."""
+def export_mesh(name, out, verbose=True):
+    """The slim mesh itself, all of it: slim.py already keeps triangles exactly where shape or paint changes
+    faster than TAU (0.01 mm, colour weighted), so it is the visually lossless mesh and nothing is padded. Positions
+    are quantised to <= STEP_MM. Only a file over its ceiling (CAP, CAP_BIG) is reduced (slim.simplify, colour and
+    scheme aware) to the largest triangle count that fits. Writes out/m/<name>.bin; returns stats."""
     t0 = time.perf_counter()
     V, F, rgb, mat = load(name)
-    target = target or budget(len(F), scale)
+    big = is_big(name, V, F)
+    cap = CAP_BIG if big else CAP
     pidx, pal = joint_palette(rgb, mat)
+    extent = float((V.max(0) - V.min(0)).max())
+    bits = int(min(16, max(12, np.ceil(np.log2(extent / STEP_MM + 1)))))
 
     def size(tris):
         used, f, e = simplify(V, F, rgb, mat, tris)
-        blob = pack(encode(V[used], f, pidx[used], pal))
-        return blob, (len(f), e)
+        return pack(encode(V[used], f, pidx[used], pal, bits=bits)), len(f), e
 
-    def fit(target):
-        """The largest triangle count whose file fits target: bytes grow ~linearly with triangles (~3 B each)."""
-        best, t = None, min(len(F), int(target / 3.0))
+    blob, nt, err = size(len(F))
+    if len(blob) > cap:  # (rare) reduce to the ceiling
+        t = int(len(F) * cap / len(blob))
         for _ in range(6):
-            b, n = size(t)
-            if len(b) <= target and (best is None or n[0] > best[1][0]):
-                best = (b, n)
-            if t >= len(F) and len(b) <= target:
+            blob, nt, err = size(t)
+            if len(blob) <= cap and len(blob) > 0.97 * cap:
                 break
-            t2 = min(len(F), max(500, int(t * target / len(b) * (0.995 if len(b) > target else 1.0))))
-            if best is not None and abs(t2 - t) < 0.01 * t:
-                break
-            t = t2
-        while best is None:  # (never in practice) shrink until it fits
-            t = int(t * 0.9)
-            b, n = size(t)
-            if len(b) <= target or t < 600:
-                best = (b, n)
-        return best
-
-    blob, nt = fit(target)
-    if ERR_HI and nt[1] > ERR_HI:  # faces / insignia suffer most here: give it more bytes
-        target = int(min(target * ERR_BOOST, target * (nt[1] / ERR_HI) ** 0.5))
-        blob, nt = fit(target)
-    nt, err = nt
+            t = int(t * cap / len(blob) * (0.995 if len(blob) > cap else 1.0))
+        while len(blob) > cap:
+            t = int(t * 0.95)
+            blob, nt, err = size(t)
     path = Path(out) / "m" / f"{name}.bin"
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(blob)
     os.replace(tmp, path)
-    st = dict(name=name, slim=len(F), tris=nt, bytes=len(blob), target=target, err=round(err, 5), K=len(pal), S=pal.shape[1])
+    st = dict(name=name, slim=len(F), tris=nt, bytes=len(blob), cap=cap, big=big, bits=bits,
+              step=round(extent / (2 ** bits - 1), 5), err=round(err, 5), K=len(pal), S=pal.shape[1])
     if verbose:
-        print(f"  {name}: {len(F):,} -> {nt:,} tris, {len(blob) / 1000:.1f} KB (budget {target / 1000:.0f}), "
+        print(f"  {name}: {len(F):,} -> {nt:,} tris, {len(blob) / 1000:.1f} KB (cap {cap // 1000} KB), {bits} bits, "
               f"K={len(pal)}, {time.perf_counter() - t0:.1f}s", flush=True)
     return st
 
@@ -336,18 +332,42 @@ def export_thumb(name, out, quality=85):
     return path.stat().st_size
 
 
+# ---------------------------------------------------------------- impostors
+# Made by the browser, not here: once a model's mesh is decoded, the app renders a turntable of views into one atlas
+# (frame f = row * YAWS + column, yaw steps of 360/YAWS degrees from the start view, one row per elevation in ELEVS,
+# at (f % ATLAS_COLS, f // ATLAS_COLS)) with the 3D view's own shader and lights, keeps it in IndexedDB (keyed by the
+# mesh file's hash) and swaps frames while dragging. The site carries no impostor bytes; only the layout is given here.
+YAWS = 24  # 15 degree steps: neighbouring frames still overlap well while dragging
+YAW0 = float(np.degrees(np.arctan2(0.5, 1.0)))  # the start view (0.5, -1, 0.35): front, a little right, above
+ELEVS = (float(np.degrees(np.arctan2(0.35, np.hypot(0.5, 1.0)))), 45.0)  # the first row is the start view
+ATLAS_COLS = 8  # frames per atlas row
+FOV = 30.0  # vertical field of view of the view's centred square (the app's frameCamera)
+
+
+def mesh_info(path):
+    """(short content hash, scheme count) of a written mesh file (its header sits at the start of the stream)."""
+    import hashlib
+    data = path.read_bytes()
+    head = zlib.decompressobj(-15).decompress(data[:65536], 65536)
+    n = struct.unpack("<I", head[4:8])[0]
+    hdr = json.loads(head[8:8 + n])
+    return hashlib.sha1(data).hexdigest()[:12], hdr["S"]
+
+
 # ---------------------------------------------------------------- site
 def write_index(out, cats):
     sizes = {}
     for _, names in cats:
         for n in names:
             p = Path(out) / "m" / f"{n}.bin"
-            sizes[n] = p.stat().st_size if p.exists() else 0
+            sizes[n] = [p.stat().st_size, *mesh_info(p)] if p.exists() else [0, "", 1]
     sections = [dict(title="Armies", cats=[c for c, _ in cats if c.endswith("(army)")]),
                 dict(title="Themes", cats=[c for c, _ in cats if not c.endswith("(army)")])]
-    data = dict(sections=sections,
-                cats=[dict(name=c, models=[[n, label(n), sizes[n]] for n in names]) for c, names in cats])
+    imp = dict(yaws=YAWS, yaw0=round(YAW0, 4), elevs=[round(e, 4) for e in ELEVS], cols=ATLAS_COLS, fov=FOV)
+    data = dict(sections=sections, imp=imp,
+                cats=[dict(name=c, models=[[n, label(n)] + sizes[n] for n in names]) for c, names in cats])
     (Path(out) / "index.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False))
+    (Path(out) / ".nojekyll").write_text("")  # GitHub Pages: serve the files as they are
 
 
 def copy_app(out):
@@ -373,7 +393,7 @@ def vendor(out, js_dir):
         subprocess.run(["npm", "install", "--no-audit", "--no-fund"] + [f"{k}@{v}" for k, v in VENDOR.items()],
                        cwd=js, check=True)
     (js / "three-entry.js").write_text(
-        "export { WebGLRenderer, Scene, PerspectiveCamera, BufferGeometry, BufferAttribute, ShaderMaterial, Mesh, "
+        "export { WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, BufferGeometry, BufferAttribute, ShaderMaterial, Mesh, "
         "Vector3, DoubleSide, LinearSRGBColorSpace } from 'three';\n"
         "export { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';\n")
     (js / "inflate-entry.js").write_text("export { inflateSync } from 'fflate';\n")
@@ -390,11 +410,11 @@ def vendor(out, js_dir):
 
 
 def _job(args):
-    name, out, meshes, thumbs, scale = args
+    name, out, meshes, thumbs = args
     st = {"name": name}
     try:
         if meshes:
-            st.update(export_mesh(name, out, scale=scale, verbose=False))
+            st.update(export_mesh(name, out, verbose=False))
         if thumbs:
             st["thumb"] = export_thumb(name, out)
     except Exception as e:  # noqa: BLE001
@@ -409,12 +429,12 @@ def main():
     ap.add_argument("--out", default=str(REPO / "site"))
     ap.add_argument("--no-thumbs", action="store_true")
     ap.add_argument("--no-meshes", action="store_true")
+    ap.add_argument("--part", help="K/N: only every N-th model from the K-th (split the work across hosts)")
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--stats", help="write per-model stats (JSON) here (not into the site)")
     ap.add_argument("--js-dir", default=os.path.join(os.environ.get("TMPDIR", "/tmp"), "minis-web-js"),
                     help="where npm installs three.js / meshoptimizer / fflate / esbuild for lib/ (made if missing)")
     ap.add_argument("--vendor", action="store_true", help="rebuild lib/ even if present")
-    ap.add_argument("--scale", type=float, default=None, help="budget scale (default BUDGET_SCALE)")
     a = ap.parse_args()
     cats = catalogue()
     names = [n for _, ns in cats for n in ns]
@@ -424,7 +444,10 @@ def main():
         sys.exit(f"not in the catalogue: {unknown}")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    jobs = [(n, str(out), not a.no_meshes, not a.no_thumbs, a.scale) for n in todo]
+    if a.part:
+        k, n_ = (int(x) for x in a.part.split("/"))
+        todo = todo[k::n_]
+    jobs = [(n, str(out), not a.no_meshes, not a.no_thumbs) for n in todo]
     if jobs and (not a.no_meshes or not a.no_thumbs):
         from multiprocessing import get_context
         with get_context("spawn").Pool(a.jobs) as pool:

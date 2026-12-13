@@ -1,8 +1,11 @@
-// Model loader (module worker): fetch with byte progress, inflate, meshopt-decode, dequantise, normals.
-// Nothing heavy runs on the page's main thread. One job at a time; "abort" cancels the fetch and drops buffers.
-import { MeshoptDecoder } from './lib/meshopt_decoder.mjs';
-
-let job = null; // { id, ac }
+// Loader (module worker): nothing heavy runs on the page's main thread.
+//   mesh: fetch with byte progress, inflate, meshopt-decode, dequantise, normals, paint for a colour scheme
+//   encode: a baked impostor atlas (ImageBitmap) to a WebP blob for the page's cache
+//   paint: repaint the current mesh in another scheme (the worker keeps its palette data, the page keeps nothing)
+// Jobs of one kind replace each other; "abort" cancels a fetch and drops its buffers.
+let meshoptReady = null;
+let held = null; // the shown mesh's palette data: {id, pidx, pal, index, S, mats, nv, nt}
+const jobs = { mesh: null };
 
 const rawOK = (() => {
   try { new DecompressionStream('deflate-raw'); return true; } catch (e) { return false; }
@@ -20,60 +23,85 @@ async function inflate(u8) {
 self.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'abort') {
-    if (job && job.id === m.id) { job.ac.abort(); job = null; }
-  } else if (m.type === 'load') {
-    if (job) job.ac.abort();
-    load(m);
+    for (const k of ['mesh']) if (jobs[k] && (m.id == null || jobs[k].id === m.id)) { jobs[k].ac.abort(); jobs[k] = null; }
+    if (m.drop || (held && held.id === m.id)) held = null;
+  } else if (m.type === 'mesh') {
+    if (jobs.mesh) jobs.mesh.ac.abort();
+    held = null;
+    loadMesh(m);
+  } else if (m.type === 'encode') { // a baked atlas -> WebP blob for the cache, off the page's thread
+    const oc = new OffscreenCanvas(m.bmp.width, m.bmp.height);
+    oc.getContext('2d').drawImage(m.bmp, 0, 0);
+    m.bmp.close();
+    oc.convertToBlob({ type: 'image/webp', quality: 0.9 })
+      .then((blob) => self.postMessage({ type: 'encoded', key: m.key, blob }), () => {})
+      .finally(() => { oc.width = oc.height = 0; });
+  } else if (m.type === 'paint') {
+    if (!held || held.id !== m.id) return;
+    const p = paint(held, m.k);
+    self.postMessage({ type: 'paint', id: m.id, k: m.k, ...p }, [p.col.buffer, p.props.buffer, p.idx.buffer]);
   }
 };
 
-async function load({ id, url, size }) {
+async function fetchBytes(kind, id, url, size) {
   const ac = new AbortController();
-  job = { id, ac };
-  try {
-    const r = await fetch(url, { signal: ac.signal });
-    if (!r.ok) throw new Error(`${r.status} ${url}`);
-    const total = +r.headers.get('content-length') || size || 0;
-    let comp;
-    if (r.body && r.body.getReader) {
-      const reader = r.body.getReader();
-      const parts = [];
-      let got = 0, last = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        parts.push(value);
-        got += value.length;
-        const now = performance.now();
-        if (now - last > 30) { last = now; self.postMessage({ type: 'progress', id, loaded: got, total }); }
-      }
-      comp = new Uint8Array(got);
-      let o = 0;
-      for (const p of parts) { comp.set(p, o); o += p.length; }
-      parts.length = 0;
-    } else {
-      comp = new Uint8Array(await r.arrayBuffer());
+  jobs[kind] = { id, ac };
+  const r = await fetch(url, { signal: ac.signal });
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  const total = +r.headers.get('content-length') || size || 0;
+  let out;
+  if (r.body && r.body.getReader) {
+    const reader = r.body.getReader();
+    const parts = [];
+    let got = 0, last = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      const now = performance.now();
+      if (now - last > 40) { last = now; self.postMessage({ type: 'progress', kind, id, loaded: got, total }); }
     }
-    self.postMessage({ type: 'progress', id, loaded: comp.length, total: comp.length });
+    out = new Uint8Array(got);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    parts.length = 0;
+  } else {
+    out = new Uint8Array(await r.arrayBuffer());
+  }
+  self.postMessage({ type: 'progress', kind, id, loaded: out.length, total: out.length });
+  return [out, ac];
+}
+
+async function loadMesh({ id, url, size, k, mats: matTable }) {
+  try {
+    let [comp, ac] = await fetchBytes('mesh', id, url, size);
     if (ac.signal.aborted) return;
-    const raw = await inflate(comp);
+    let raw = await inflate(comp);
     comp = null;
     if (ac.signal.aborted) return;
-    await MeshoptDecoder.ready;
-    const out = parse(raw);
+    if (!meshoptReady) meshoptReady = import('./lib/meshopt_decoder.mjs').then((m) => m.MeshoptDecoder.ready.then(() => m.MeshoptDecoder));
+    const dec = await meshoptReady;
+    const d = parse(raw, dec);
+    raw = null;
     if (ac.signal.aborted) return;
-    out.type = 'mesh';
-    out.id = id;
-    self.postMessage(out, [out.pos.buffer, out.nrm.buffer, out.pidx.buffer, out.index.buffer, out.pal.buffer]);
+    d.id = id;
+    d.table = matTable;
+    held = d;
+    const p = paint(d, k < d.S ? k : 0);
+    const msg = { type: 'mesh', id, nv: d.nv, nt: d.nt, S: d.S, size: d.size, pos: d.pos, nrm: d.nrm, k: p.k,
+      col: p.col, props: p.props, idx: p.idx, opaque: p.opaque, idx32: p.idx instanceof Uint32Array };
+    d.pos = d.nrm = null; // handed over: only the palette data stays here, for repaints
+    self.postMessage(msg, [msg.pos.buffer, msg.nrm.buffer, p.col.buffer, p.props.buffer, p.idx.buffer]);
   } catch (err) {
     if (err && err.name === 'AbortError') return;
-    self.postMessage({ type: 'error', id, msg: String(err && err.message || err) });
+    self.postMessage({ type: 'error', kind: 'mesh', id, msg: String(err && err.message || err) });
   } finally {
-    if (job && job.id === id) job = null;
+    if (jobs.mesh && jobs.mesh.id === id) jobs.mesh = null;
   }
 }
 
-function parse(raw) {
+function parse(raw, dec) {
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   if (raw[0] !== 77 || raw[1] !== 87 || raw[2] !== 49) throw new Error('not a mesh file');
   const hl = dv.getUint32(4, true);
@@ -83,10 +111,10 @@ function parse(raw) {
   const pal = raw.slice(o, o + K * S * 4);
   o += K * S * 4;
   const vb = new Uint8Array(nv * 8);
-  MeshoptDecoder.decodeVertexBuffer(vb, nv, 8, raw.subarray(o, o + head.vb));
+  dec.decodeVertexBuffer(vb, nv, 8, raw.subarray(o, o + head.vb));
   o += head.vb;
   const ib32 = new Uint8Array(nt * 3 * 4);
-  MeshoptDecoder.decodeIndexBuffer(ib32, nt * 3, 4, raw.subarray(o, o + head.ib));
+  dec.decodeIndexBuffer(ib32, nt * 3, 4, raw.subarray(o, o + head.ib));
   const q = new Uint16Array(vb.buffer);
   // model frame: Z up, centred on its footprint, standing on z = 0
   const cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2;
@@ -118,4 +146,36 @@ function parse(raw) {
   }
   const size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
   return { nv, nt, K, S, mats: head.mats, size, pos, nrm, pidx, index, pal };
+}
+
+// colours + material terms (ambient, diffuse, specular, power/128 as bytes) for scheme k; triangles whose corners
+// are mostly clear go last (drawn translucent), the rest keep the file's bottom-to-top order
+function paint(d, k) {
+  const { nv, nt, pidx, pal, S, mats, index: ix, table } = d;
+  const col = new Uint8Array(nv * 3), props = new Uint8Array(nv * 4);
+  const lut = mats.map((n) => table[n] || table.matte);
+  const clearId = mats.indexOf('clear');
+  const isClear = new Uint8Array(nv);
+  for (let i = 0; i < nv; i++) {
+    const e = (pidx[i] * S + k) * 4;
+    col[3 * i] = pal[e]; col[3 * i + 1] = pal[e + 1]; col[3 * i + 2] = pal[e + 2];
+    const mt = pal[e + 3], p = lut[mt] || lut[0];
+    props[4 * i] = p[0] * 255; props[4 * i + 1] = p[1] * 255; props[4 * i + 2] = p[2] * 255;
+    props[4 * i + 3] = Math.min(255, p[3] / 128 * 255);
+    isClear[i] = mt === clearId ? 1 : 0;
+  }
+  const idx = new ix.constructor(nt * 3);
+  let a = 0;
+  let nClear = 0;
+  for (let t = 0; t < nt * 3; t += 3) {
+    if (isClear[ix[t]] + isClear[ix[t + 1]] + isClear[ix[t + 2]] >= 2) { nClear++; continue; }
+    idx[a++] = ix[t]; idx[a++] = ix[t + 1]; idx[a++] = ix[t + 2];
+  }
+  const opaque = a;
+  if (nClear) {
+    for (let t = 0; t < nt * 3; t += 3) {
+      if (isClear[ix[t]] + isClear[ix[t + 1]] + isClear[ix[t + 2]] >= 2) { idx[a++] = ix[t]; idx[a++] = ix[t + 1]; idx[a++] = ix[t + 2]; }
+    }
+  }
+  return { k, col, props, idx, opaque };
 }
