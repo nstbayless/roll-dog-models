@@ -1,12 +1,13 @@
 """Elementals: frost, water, air (a cloudy guy), carbon, lithium, porkbrains, sakura, uranium and unununium.
 
-They share one hulking skeleton (SKEL: a body rising out of its element, one arm swiping low, the other raised) and
-each draws it in its own stuff. Asymmetric on purpose. Helpers: bones (the skeleton's segments), shard, puffs,
+They share one skeleton's joints (SKEL: a body rising out of its element, one arm swiping low, the other raised),
+which water keeps; the rest each take their own pose of it from rig() (crouching, throwing, recoiling, twirling...),
+so no two stand alike, and each draws it in its own stuff. Asymmetric on purpose. Helpers: bones (the skeleton's segments), shard, puffs,
 gyri (raised squiggles walked over a surface).
 """
 import numpy as np
 
-from body import base
+from body import base, flight_stand
 from scene import unit, perp_frame
 from characters2 import _beast_fig, std_material
 from oddities import catmull
@@ -16,6 +17,22 @@ SKEL = dict(root=(0, 0.6, 3.2), waist=(0, 0.4, 11.0), chest=(0, -0.4, 16.8), nec
             head=(0, -1.7, 22.8), shR=(-3.8, -0.2, 19.0), elR=(-6.1, -1.8, 15.4), hdR=(-5.4, -4.8, 13.0),
             shL=(3.8, 0.0, 19.4), elL=(6.3, -0.8, 22.4), hdL=(5.0, -3.0, 25.8))
 SKEL = {k: np.array(v, float) for k, v in SKEL.items()}
+
+
+def rig(root, waist, chest, head, elR, hdR, elL, hdL, yaw=0.0, roll=0.0, span=3.8, neck=0.6):
+    """Each elemental's own pose, in SKEL's joints: the shoulders hang off the chest as SKEL's do, turned by yaw
+    (degrees about z; + swings the left shoulder back) and rolled by roll (degrees about the facing axis; + drops the
+    left shoulder); the neck sits `neck` of the way from the chest to the head."""
+    J = {k: np.array(v, float) for k, v in dict(root=root, waist=waist, chest=chest, head=head, elR=elR, hdR=hdR,
+                                                 elL=elL, hdL=hdL).items()}
+    cy, sy, cr, sr = np.cos(np.radians(yaw)), np.sin(np.radians(yaw)), np.cos(np.radians(roll)), np.sin(np.radians(roll))
+    for k, o in (("shR", (-span, 0.2, 2.2)), ("shL", (span, 0.4, 2.6))):
+        x, y, z = o
+        x, y = x * cy - y * sy, x * sy + y * cy
+        x, z = x * cr + z * sr, -x * sr + z * cr
+        J[k] = J["chest"] + (x, y, z)
+    J["neck"] = J["chest"] + (J["head"] - J["chest"]) * neck
+    return J
 
 
 def bones(J=SKEL):
@@ -84,8 +101,11 @@ def frost_elemental(sc):
             a = rng.uniform(0, 2 * np.pi); r_ = rng.uniform(5.5, 8.5)
             p = np.array([r_ * np.cos(a), r_ * np.sin(a), 2.9])
             shard(sc, p, (np.cos(a) * 0.4, np.sin(a) * 0.4, 1), rng.uniform(1.5, 3.0), rng.uniform(0.35, 0.6), ICE_LT)
-    J = SKEL
-    for a, b, ra, rb in bones():
+    # rearing back mid-throw: the body bowed back over its weight, the left arm cocked behind the head with a
+    # javelin of ice, the right thrust out ahead to aim it
+    J = rig(root=(0, 0.6, 3.2), waist=(-0.4, 2.0, 10.0), chest=(-1.0, 3.4, 14.8), head=(-1.4, 1.8, 20.4),
+            elL=(5.8, 5.6, 18.4), hdL=(4.6, 7.0, 22.6), elR=(-5.8, -1.2, 16.6), hdR=(-7.2, -4.6, 18.4), yaw=35, roll=10)
+    for a, b, ra, rb in bones(J):
         sc.capsule(a, b, ra, rb, ICE, k=0.8, sharp=0.6, noise=(0.08, 2.5, 0))
         for _ in range(int(5 + 3 * (ra + rb))):  # shards bursting out along the limb
             t = rng.uniform(0.1, 0.9)
@@ -101,7 +121,14 @@ def frost_elemental(sc):
         shard(sc, J["head"] + (x, y, z), (x * 0.5, 0.7, 1), l, 0.42, ICE_LT)
     eyes(sc, J, GLOW, r=0.3)
     sc.box(J["head"] + (0, -1.55, -0.8), (0.6, 0.3, 0.07), 0.04, None, op="s", k=0.05)
-    for hd, d in ((J["hdR"], (0, -0.4, -1)), (J["hdL"], (-0.3, -0.5, 1))):  # icicle claws
+    jd = unit((-0.45, -1, 0.2))  # the ice javelin, levelled over the shoulder at its mark
+    j0, j1 = J["hdL"] - jd * 3.0, J["hdL"] + jd * 7.0
+    sc.capsule(j0, j1, 0.55, 0.5, ICE_LT, k=0.2, sharp=0.9, noise=(0.04, 4, 0))
+    shard(sc, j1 - jd * 0.4, jd, 3.0, 0.85, ICE_LT, k=0.2)  # a long head of clear ice
+    for s_ in (-1, 1):  # barbs flaring back off it
+        shard(sc, j1 - jd * 0.2, -jd + perp_frame(jd)[0] * s_ * 0.6, 1.3, 0.4, ICE, k=0.1)
+    shard(sc, j0 + jd * 0.4, -jd, 1.6, 0.55, ICE_LT, k=0.2)
+    for hd, d in ((J["hdL"], (-0.2, 0.6, -1)), (J["hdR"], (0, -1, 0.15))):  # icicle claws
         sc.sphere(hd, 1.2, ICE, k=0.6, sharp=0.6)
         u, v = perp_frame(unit(d))
         for i in range(4):
@@ -189,14 +216,30 @@ def air_elemental(sc):
     sc.material("glow", BOLT, EYE)
     base(sc, ground="#8a8070", rock="#9a9488", grass="#8a9a5a", rocks=[(-6, -6, 1.3, 1.0, 0.5)])
     rng = np.random.default_rng(4)
-    J = SKEL
-    for i, z in enumerate(np.linspace(3.3, 11.0, 9)):  # the twister: rings widening, wandering, as it rises
-        t = (z - 3.3) / 7.7
-        c = np.array([0.8 * np.sin(t * 4), 0.6 + 0.5 * np.cos(t * 3), z])
-        sc.torus(c, unit((0.15 * np.sin(i), 0.1, 1)), 0.5 + 2.2 * t, 0.45 + 0.35 * t, colour=SHADE if i % 2 else STORM,
-                 k=0.5, noise=(0.1, 2, 0))
-        sc.sphere(c, 0.5 + 1.2 * t, SHADE, k=0.5)
-    for a, b, ra, rb in bones():
+    # aloft mid-gust on the clear rod, spinning: the body corkscrews round, one arm flung overhead with the
+    # lightning, the other swept back in the wind, and the whole of it winds down into its twister tail
+    J = rig(root=(2.0, 1.8, 9.2), waist=(0.4, 0.8, 13.6), chest=(-1.4, -0.4, 18.0), head=(-2.6, -1.8, 22.8),
+            elR=(-6.6, 2.0, 19.4), hdR=(-9.0, 3.6, 20.4), elL=(2.6, -0.8, 24.6), hdL=(0.4, -2.0, 27.8), yaw=35,
+            roll=-18)
+    tail = catmull([J["root"] + (-0.6, -0.4, 2.0), J["root"], J["root"] + (2.6, -1.6, -1.4),
+                    J["root"] + (3.0, 1.8, -3.0), J["root"] + (0.2, 2.6, -4.4), J["root"] + (-1.4, 0.6, -5.1)], 13)
+    for i, c in enumerate(tail):  # the twister: rings narrowing as they corkscrew down to its tip
+        t = 1 - i / (len(tail) - 1)
+        tg = unit(tail[max(i - 1, 0)] - tail[min(i + 1, len(tail) - 1)])
+        sc.torus(c, tg, 0.3 + 2.2 * t, 0.32 + 0.4 * t, colour=SHADE if i % 2 else STORM, k=0.5, noise=(0.1, 2, 0))
+        sc.sphere(c, 0.42 + 1.2 * t, SHADE, k=0.5)
+    flight_stand(sc, J["root"] + (0, 0, 0.6))
+    # a gust spiralling up round it with the spin, out of the twister and into the swept-back shoulder
+    ax0, ax1 = J["root"], J["chest"]
+    ctrl = [tail[5]] + [ax0 + (ax1 - ax0) * t + 4.2 * np.array([np.cos(a), np.sin(a), 0])
+                        for t, a in zip(np.linspace(0.05, 0.85, 5), np.linspace(-0.6, 3.6, 5))] + [J["shR"] + (0, 0.6, 0.4)]
+    gust = catmull(ctrl, 44)
+    sc.chain(gust, list(0.42 + 0.12 * np.sin(np.linspace(0, np.pi, 44))), WHITE, k=0.25, sharp=0.7,
+             noise=(0.06, 3, 0))
+    for i, p in enumerate(gust[4:-4:3]):  # billowing along it, swelling and thinning
+        sc.sphere(p, 0.65 + 0.35 * np.sin(i * 1.7) ** 2, (WHITE, SHADE)[i % 3 == 2], k=0.45, sharp=0.6,
+                  noise=(0.1, 2, 0))
+    for a, b, ra, rb in bones(J):
         puffs(sc, a, b, (ra + rb) * 0.55, int(3 + np.linalg.norm(b - a) / 1.6), rng, (WHITE, STORM))
     for _ in range(6):  # big billows on the shoulders and back
         p = J["chest"] + rng.normal(size=3) * np.array([2.5, 1.5, 1.5]) + (0, 1.2, 1.6)
@@ -213,7 +256,8 @@ def air_elemental(sc):
         pts = [p0 + (np.sin(a) * 2.5 * t, -3.5 * t, 0.6 * np.sin(t * 6 + k_)) for t in np.linspace(0, 1, 6)]
         sc.chain(pts, list(np.linspace(0.32, 0.08, 6)), WHITE, k=0.2, sharp=0.7)
     # lightning: a forked bolt crackling up from the raised fist
-    p = J["hdL"] + (0, 0, 0.8)
+    sc.sphere(J["hdL"], 1.0, WHITE, k=0.5, sharp=0.6, noise=(0.1, 2, 0))  # the fist the bolt is held in
+    p = J["hdL"] + (0, 0, 0.2)
     pts = [p]
     for i in range(6):
         p = p + (rng.uniform(-0.8, 0.8), rng.uniform(-0.6, 0.6), 0.9)
@@ -237,8 +281,12 @@ def carbon_elemental(sc):
     sc.material("glow", EMBER)
     base(sc, ground="#3a3634", rock="#24221f", grass="#4a4a3a", rocks=[(6, 5, 1.6, 1.2, 0.7), (-7, -3, 1.2, 1.0, 0.5)])
     rng = np.random.default_rng(6)
-    J = SKEL
-    for a, b, ra, rb in bones():
+    # a low, heavy brute crouch: hunched over on its knuckles like a great ape, the shoulders massive, the head
+    # sunk low and forward between them
+    J = rig(root=(0, 1.6, 3.2), waist=(0, 1.6, 8.4), chest=(0.2, -0.6, 12.4), head=(0.3, -3.8, 13.8),
+            elR=(-6.6, -1.4, 10.2), hdR=(-6.0, -4.6, 4.3), elL=(6.4, -2.2, 10.8), hdL=(5.0, -6.0, 4.4), yaw=-12,
+            roll=6, span=4.7, neck=0.45)
+    for a, b, ra, rb in bones(J):
         sc.capsule(a, b, ra * 0.7, rb * 0.7, EMBER, k=0.4, sharp=0.9, mat="glow")  # molten core in the seams
         n = int(2 + np.linalg.norm(b - a) / 1.3)
         for i in range(n):  # coal chunks over it, leaving glowing gaps
@@ -283,8 +331,14 @@ def carbon_elemental(sc):
     diamonds(J["shR"] + (0, 0.6, 1.2), (-0.4, 0.3, 1), 5, 2.4)
     diamonds(J["shL"] + (0, 0.8, 1.0), (0.5, 0.4, 1), 3, 1.8)
     diamonds(J["chest"] + (0, 2.2, 1.6), (0, 1, 0.6), 4, 2.0)
-    diamonds(J["hdL"], (0, -0.2, 1), 4, 1.8)  # raised fist crusted with diamonds
-    sc.sphere(J["hdR"], 1.3, COAL, k=0.4, noise=(0.1, 4, 0))
+    for s_ in ("shR", "shL"):  # great slabs of coal heaped on the shoulders
+        for _ in range(3):
+            ax = unit(rng.normal(size=3))
+            sc.box(J[s_] + rng.normal(size=3) * 0.5 + (0, 0.4, 0.5), (1.5, 1.2, 1.0), 0.3, (COAL, GRAPH)[rng.integers(2)],
+                   axes=(ax, unit(np.cross(ax, rng.normal(size=3)))), k=0.2, sharp=0.97, noise=(0.08, 4, 0))
+    diamonds(J["hdL"] + (0, 0, 0.6), (0, -0.2, 1), 4, 1.8)  # knuckles crusted with diamonds
+    sc.sphere(J["hdR"], 1.35, COAL, k=0.4, noise=(0.1, 4, 0))
+    sc.sphere(J["hdL"], 1.25, COAL, k=0.4, noise=(0.1, 4, 0))
     with sc.part("base"):  # spilled coal and a few loose diamonds
         for _ in range(7):
             a = rng.uniform(0, 2 * np.pi); r_ = rng.uniform(4.5, 8.5)
@@ -314,10 +368,14 @@ def lithium_elemental(sc):
             for j in range(3):
                 sc.octa((r_ * np.cos(a) + rng.uniform(-0.6, 0.6), r_ * np.sin(a) + rng.uniform(-0.6, 0.6), 3.3),
                         rng.uniform(0.4, 0.7), zstretch=2.0, colour=PINK, k=0.05)
-    J = SKEL
+    # recoiling: flinching away to its left from something on its right, the body bent aside, the head ducked
+    # toward the low shoulder, the right arm thrown up across the face and the left flung up and out
+    J = rig(root=(0, 0.6, 3.2), waist=(1.4, 1.2, 9.8), chest=(3.4, 2.0, 14.2), head=(5.8, 1.0, 17.4),
+            elR=(-2.6, -1.0, 16.2), hdR=(-4.8, -2.8, 18.8), elL=(8.8, 2.4, 17.0), hdL=(6.4, 0.8, 20.8), yaw=22,
+            roll=26, neck=0.55)
     hd = J["head"]
     # body: soft, rounded, slumping lumps of dull metal, sagging into drips on the undersides
-    for a, b, ra, rb in bones():
+    for a, b, ra, rb in bones(J):
         sc.capsule(a, b, ra * 0.85, rb * 0.8, DULL, k=0.6, sharp=0.9, noise=(0.12, 1.4, 0))
         L = np.linalg.norm(b - a)
         for t in np.linspace(0.2, 0.8, max(2, int(L / 2.5))):
@@ -382,6 +440,17 @@ def lithium_elemental(sc):
             mid = (q + tip) / 2 + (rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), 0)
             sc.chain([q, mid, tip], [rng.uniform(0.4, 0.6), 0.28, 0.03], CRIMSON if i % 2 else CRIM_LT, k=0.3,
                      sharp=0.5, mat="glow")
+    # sparks crackling off the side it flinches from: jagged crimson forks, each rooted in the metal
+    for o in (J["hdR"], J["hdR"], J["elR"], J["shR"], J["chest"], J["waist"], J["hdR"] + (0, 0, 1.0)):
+        d = unit(np.array([-1.0, -0.4, 0.3]) + rng.normal(size=3) * 0.4)
+        q = sc.surface(np.asarray(o) + d * 5, -d, reach=6)
+        if q is None:
+            continue
+        pts = [q - d * 0.2]
+        for i in range(3):  # a zigzag, kinking hard at each step
+            side = unit(np.cross(d, rng.normal(size=3)))
+            pts.append(pts[-1] + d * rng.uniform(0.55, 0.8) + side * 0.5 * (1 if i % 2 else -1))
+        sc.chain(pts, [0.42, 0.34, 0.26, 0.05], CRIM_LT, k=0.04, sharp=0.9, mat="glow")
     return _beast_fig({"head": J["head"]})
 
 
@@ -484,7 +553,11 @@ def sakura_elemental(sc):
     sc.material("glow", CORE, GLOW, LAMP)
     base(sc, ground="#4c4a36", rock="#6c6860", grass="#55683a", rocks=[], tufts=[(7.5, -4.5, 5, 1.2)])
     rng = np.random.default_rng(23)
-    J = SKEL
+    # a dancer's twirl, poised on one slender root: the body turning, the left arm curved up over the head, the right
+    # sweeping out wide and low in the arc of the turn, the head tilted down after it
+    J = rig(root=(0, 0.6, 3.2), waist=(1.9, 0.5, 10.6), chest=(0.0, -0.7, 16.4), head=(-2.2, -1.5, 21.6),
+            elR=(-6.6, -0.4, 19.4), hdR=(-9.2, 1.6, 18.6), elL=(4.0, -0.8, 24.2), hdL=(0.9, -1.8, 27.4), yaw=25,
+            roll=-10)
 
     # ---- the lantern: a squat, mossy stone lantern behind it, its little fire lit
     L0 = np.array([-6.6, 4.6, 3.0])
@@ -505,8 +578,8 @@ def sakura_elemental(sc):
         sc.ellipsoid(L0 + c, r_, MOSS, k=0.15, sharp=0.95, noise=(0.04, 6, 0))  # moss on the roof and the foot
 
     # ---- the body: twisting strands of cherry bark round each bone, with pale lenticel bands across them
-    for bi, (a, b, ra, rb) in enumerate(bones()):
-        ra, rb = ra * 0.78, rb * 0.78
+    for bi, (a, b, ra, rb) in enumerate(bones(J)):
+        ra, rb = (ra * 0.55 if bi == 0 else ra * 0.78), rb * 0.78  # a slender foot to turn on
         d = unit(b - a)
         u, v = perp_frame(d)
         sc.capsule(a, b, ra * 0.62, rb * 0.62, BARK_DK, k=0.4)
@@ -657,8 +730,12 @@ def uranium_elemental(sc):
     sc.material("glow", GLOW, GLOW_LT)
     base(sc, ground="#3e4234", rock="#2a2e26", grass="#5a6a34", rocks=[(6.5, 4.5, 1.5, 1.1, 0.6), (-7, -3.5, 1.2, 1.0, 0.5)])
     rng = np.random.default_rng(92)
-    J = SKEL
-    for a, b, ra, rb in bones():
+    # slumped and menacing: hunched far forward under its own weight, the head sunk low between the shoulders,
+    # both hands cradling its burning core against the chest
+    J = rig(root=(0, 1.2, 3.2), waist=(0, 1.8, 9.6), chest=(-0.2, 0.4, 14.0), head=(-0.4, -2.8, 16.0),
+            elR=(-4.8, -1.2, 11.0), hdR=(-2.0, -4.6, 11.4), elL=(4.6, -0.8, 11.6), hdL=(1.9, -4.4, 11.9), yaw=-8,
+            roll=6, span=4.0, neck=0.5)
+    for a, b, ra, rb in bones(J):
         sc.capsule(a, b, ra * 0.72, rb * 0.72, GLOW, k=0.4, sharp=0.9, mat="glow")  # the hot core in the seams
         n = int(2 + np.linalg.norm(b - a) / 1.3)
         for i in range(n):  # ore chunks over it, leaving the seams glowing between
@@ -682,9 +759,17 @@ def uranium_elemental(sc):
         for _ in range(3):
             d = unit(rng.normal(size=3))
             sc.box(c + d * r_ * 0.7, (0.6, 0.5, 0.45), 0.2, ORE_DK, axes=(d, unit(np.cross(d, (0, 0, 1)))), k=0.15)
+    # the core it cradles: a burning lump of its own heart held out of the ore, glassy points growing from it
+    core = (J["hdR"] + J["hdL"]) / 2 + (0, -0.6, 0.3)
+    sc.sphere(core, 1.45, GLOW, k=0.3, mat="glow", noise=(0.1, 3, 0))
+    with sc.dense(1.5):
+        sc.sphere(core + (0, -0.5, 0.2), 0.95, GLOW_LT, k=0.3, mat="glow")
+    for d0 in ((-0.4, -1, 0.6), (0.6, -0.8, 0.3), (0.1, -0.6, -1), (0.2, -1, 1.2)):
+        d = unit(d0)
+        shard(sc, core + d * 0.9, d, rng.uniform(1.4, 2.0), 0.42, CRYS_LT, mat="gloss")
     # glassy uraninite crystals bursting out where the pressure is greatest
     for c, d0, n, L0 in ((J["shR"] + (-0.6, 0.6, 1.0), (-0.5, 0.4, 1), 5, 3.0), (J["shL"] + (0.6, 0.6, 1.0), (0.5, 0.4, 1), 4, 2.6),
-                         (J["chest"] + (0, 2.4, 1.6), (0, 1, 0.8), 5, 2.8), (J["hdL"] + (0, 0, 1.0), (0.1, 0, 1), 3, 1.8),
+                         (J["chest"] + (0, 2.4, 1.6), (0, 1, 0.8), 5, 2.8), (J["hdL"] + (0.9, 0.3, 0.4), (1, 0.2, 0.5), 3, 1.8),
                          (J["waist"] + (1.8, 1.0, 0.6), (0.8, 0.6, 0.3), 2, 1.6)):
         for i in range(n):
             d = unit(np.asarray(d0) + rng.normal(size=3) * 0.4)
@@ -728,7 +813,11 @@ def unununium_elemental(sc):
     sc.material("glow", GLOW, GLOW_LT)
     base(sc, ground="#3a3d44", rock="#26282d", grass="#4c5058", rocks=[(-6.8, 4.6, 1.4, 1.1, 0.6)])
     rng = np.random.default_rng(111)
-    J = {k: v.copy() for k, v in SKEL.items()}
+    # staggering: lurching off to its right mid-step, one leg of metal thrown out to catch it, the low fist swung
+    # out for balance and the broken arm flung up behind
+    J = rig(root=(0.6, 0.8, 3.2), waist=(-0.6, 0.2, 9.8), chest=(-2.6, -0.8, 14.6), head=(-4.0, -2.6, 19.2),
+            elR=(-7.6, -1.6, 12.8), hdR=(-8.0, -4.0, 9.4), elL=(1.8, 2.2, 19.8), hdL=(3.4, 4.0, 22.8), yaw=20,
+            roll=-20, neck=0.55)
     hd = J["head"]
     with sc.part("base"):  # a puddle of spilt metal round its foot
         sc.ellipsoid((0.2, 0.3, 2.98), (6.0, 5.2, 0.32), SKY, k=0.4, sharp=0.9, noise=(0.15, 0.8, 0))
@@ -763,6 +852,13 @@ def unununium_elemental(sc):
          round_=0.6, k=0.4)  # fist
     sc.chain([J["hdR"] + (0.2, -0.4, -1.5), J["hdR"] + (0.25, -0.45, -2.3), J["hdR"] + (0.3, -0.5, -2.8)],
              [0.7, 0.34, 0.5], SKY, k=0.25)  # a heavy drop of metal sagging off the fist
+    # the stumbling step: a leg poured out of the trunk, thrown out to the right and slammed down on a blocky foot
+    hip, knee, foot = J["waist"] + (-0.8, -0.6, -1.6), np.array([-3.6, -2.6, 6.6]), np.array([-4.4, -3.6, 3.6])
+    leg = [(hip, knee, 1.7, 1.25), (knee, foot, 1.25, 1.0)]
+    for a, b, ra, rb in leg:
+        sc.capsule(a, b, ra, rb, SKY, k=0.5)
+    slab(knee + unit(knee - hip) * 0.5, knee + unit(foot - knee) * 1.2, 1.0, 0.9, round_=0.5, k=0.5)  # knee block
+    slab(foot + (0.2, 0.9, -0.1), foot + (-0.3, -1.4, -0.3), 1.0, 0.55, round_=0.3, k=0.4)  # the foot, flat down
     # the stump of the raised forearm, its broken end sheared flat
     fa = unit(J["hdL"] - J["elL"])
     stump = J["elL"] + fa * 1.2
@@ -934,7 +1030,7 @@ def unununium_elemental(sc):
         # mirror: every surface shows what it faces, the pale sky above, a hard dark horizon line, the ground
         # below it and a little light bounced back up from the puddle
         rays, dirs, mids = [], [], []
-        for a, b, ra, rb in bones(J)[:7] + [(J["root"] + (0, 0, -0.5), J["root"] + (0, 0, 1.4), 4.0, 3.6),
+        for a, b, ra, rb in bones(J)[:7] + leg + [(J["root"] + (0, 0, -0.5), J["root"] + (0, 0, 1.4), 4.0, 3.6),
                                              (J["hdR"] + (0, 0, -1.6), J["hdR"] + (0, 0, 1.6), 1.7, 1.7)]:
             ax_ = unit(b - a)
             u_, v_ = perp_frame(ax_)
@@ -983,7 +1079,11 @@ def gold_elemental(sc):
     sc.material("gloss", RUBY, SAPPH)
     base(sc, ground="#5a5048", rock=ORE, grass="#6a6050", rocks=[(7.5, 4.5, 1.3, 1.0, 0.5)])
     rng = np.random.default_rng(79)
-    J = SKEL
+    # regal and still: standing tall and square over its reef, chin up, one arm held straight out palm-down and
+    # pouring itself from the fingers onto its hoard, the other hand low at its side round a goblet
+    J = rig(root=(1.2, 1.4, 3.2), waist=(1.3, 1.6, 11.6), chest=(1.4, 1.4, 17.6), head=(1.4, 0.4, 24.0),
+            elR=(-4.0, 0.0, 19.0), hdR=(-5.6, -1.9, 18.6), elL=(7.0, 1.6, 14.6), hdL=(7.2, -0.2, 11.2), yaw=5,
+            roll=-3, neck=0.55)
     hd = J["head"]
 
     def coin(c, n, r, col, h=0.12):
@@ -1004,7 +1104,7 @@ def gold_elemental(sc):
     for c in ((-4.4, -0.2, 3.3), (4.2, 0.2, 3.3), (-0.8, -3.2, 3.3), (3.6, 3.9, 3.3)):
         sc.box(c, (0.9, 0.7, 0.6), 0.25, ORE_DK, axes=(unit(rng.normal(size=3)), (0, 0, 1)), k=0.2, noise=(0.07, 4, 0))
     # ---- the body: raw gold, nugget-lumpy, the bones thickened
-    for a, b, ra, rb in bones():
+    for a, b, ra, rb in bones(J):
         sc.capsule(a, b, ra * 1.02, rb * 1.0, GOLD, k=0.8, sharp=0.8, noise=(0.12, 3.2, 0))
         L = np.linalg.norm(b - a)
         for t in np.linspace(0.15, 0.85, max(2, int(L / 1.6))):  # nuggets clotted over it
@@ -1070,43 +1170,44 @@ def gold_elemental(sc):
 
     # ---- head: a cast mask going soft, sagging jowls, rubies set in its sockets, a drooping slot of a mouth
     sc.capsule(J["neck"], hd + (0, 0.4, -0.5), 1.45, 1.25, GOLD, k=0.6, noise=(0.1, 2, 0))
-    sc.ellipsoid(hd + (0, 0.1, 0.1), (1.6, 1.5, 1.7), GOLD, k=0.4, noise=(0.07, 2.5, 0))
-    sc.box(hd + (0, -1.05, 0.62), (1.3, 0.42, 0.3), 0.25, GOLD, axes=((1, 0, 0), (0, 1, 0.25)), k=0.3)  # brow
-    for s_ in (-1, 1):
-        sc.ellipsoid(hd + (s_ * 0.95, -0.85, -1.05), (0.75, 0.7, 0.95), GOLD, k=0.45)  # jowls
-        sc.chain([hd + (s_ * 1.05, -0.95, -1.7), hd + (s_ * 1.1, -0.95, -2.3), hd + (s_ * 1.12, -0.9, -2.6)],
-                 [0.45, 0.32, 0.36], GOLD_LT, k=0.3)  # sagging off them
-    sc.ellipsoid(hd + (0, -1.05, -1.2), (0.85, 0.55, 0.55), GOLD, k=0.35)  # chin
-    sc.capsule(hd + (0, -1.38, 0.62), hd + (0, -1.68, -0.3), 0.3, 0.26, GOLD, k=0.45)  # brow-and-nose ridge, cast
-    with sc.dense(2.0), sc.detail(0.07):
+    with sc.rotated((1, 0, 0), -0.24, pivot=J["neck"]):  # the chin lifted: it looks down its nose at you
+        sc.ellipsoid(hd + (0, 0.1, 0.1), (1.6, 1.5, 1.7), GOLD, k=0.4, noise=(0.07, 2.5, 0))
+        sc.box(hd + (0, -1.05, 0.62), (1.3, 0.42, 0.3), 0.25, GOLD, axes=((1, 0, 0), (0, 1, 0.25)), k=0.3)  # brow
         for s_ in (-1, 1):
-            e = hd + np.array([s_ * 0.6, -1.5, 0.12])
-            sc.sphere(e + (0, -0.1, 0), 0.45, None, op="s", k=0.06)
-            sc.ellipsoid(e + (0, 0.16, 0), (0.3, 0.2, 0.28), RUBY, k=0.02, sharp=1.0)  # a cabochon ruby, set
-        # a heavy downturned slot, its corners sagging, the lower lip drooping off it like soft metal
-        mp = [hd + (x, -1.5 + 0.1 * x * x, -0.78 - 0.45 * x * x) for x in np.linspace(-0.75, 0.75, 9)]
-        sc.chain(mp, [0.13, 0.15, 0.17, 0.19, 0.2, 0.19, 0.17, 0.15, 0.13], None, k=0.12, op="s")
-        sc.chain([hd + (x, -1.55 + 0.1 * x * x, -1.12 - 0.4 * x * x - 0.12 * (1 - abs(x) / 0.6))
-                  for x in np.linspace(-0.6, 0.6, 5)], [0.16, 0.2, 0.22, 0.2, 0.16], GOLD_LT, k=0.25)
-    # the crown it swallowed: sunk crooked into the top of its head, the far side under the gold
-    cn = unit((0.45, 0.2, 1))
-    cc = hd + (0.35, 0.35, 1.25)
-    cu = unit(np.cross(cn, (0, 1, 0)))
-    cv = np.cross(cn, cu)
-    sc.torus(cc, cn, 1.15, 0.24, colour=GOLD_LT, k=0.08, sharp=0.95)
-    for i in range(7):
-        a = i * 2 * np.pi / 7 + 0.2
-        rd = np.cos(a) * cu + np.sin(a) * cv
-        rp = cc + rd * 1.15
-        sc.capsule(rp, rp + cn * 0.85 + rd * 0.12, 0.2, 0.08, GOLD_LT, k=0.06)
-        sc.sphere(rp + cn * 0.9 + rd * 0.13, 0.17, GOLD_LT, k=0.04)
-        if i % 2 == 0:
-            sc.sphere(rp + rd * 0.18, 0.17, (RUBY, SAPPH)[(i // 2) % 2], k=0.03, sharp=1.0)
+            sc.ellipsoid(hd + (s_ * 0.95, -0.85, -1.05), (0.75, 0.7, 0.95), GOLD, k=0.45)  # jowls
+            sc.chain([hd + (s_ * 1.05, -0.95, -1.7), hd + (s_ * 1.1, -0.95, -2.3), hd + (s_ * 1.12, -0.9, -2.6)],
+                     [0.45, 0.32, 0.36], GOLD_LT, k=0.3)  # sagging off them
+        sc.ellipsoid(hd + (0, -1.05, -1.2), (0.85, 0.55, 0.55), GOLD, k=0.35)  # chin
+        sc.capsule(hd + (0, -1.38, 0.62), hd + (0, -1.68, -0.3), 0.3, 0.26, GOLD, k=0.45)  # brow-and-nose ridge
+        with sc.dense(2.0), sc.detail(0.07):
+            for s_ in (-1, 1):
+                e = hd + np.array([s_ * 0.6, -1.5, 0.12])
+                sc.sphere(e + (0, -0.1, 0), 0.45, None, op="s", k=0.06)
+                sc.ellipsoid(e + (0, 0.16, 0), (0.3, 0.2, 0.28), RUBY, k=0.02, sharp=1.0)  # a cabochon ruby, set
+            # a heavy downturned slot, its corners sagging, the lower lip drooping off it like soft metal
+            mp = [hd + (x, -1.5 + 0.1 * x * x, -0.78 - 0.45 * x * x) for x in np.linspace(-0.75, 0.75, 9)]
+            sc.chain(mp, [0.13, 0.15, 0.17, 0.19, 0.2, 0.19, 0.17, 0.15, 0.13], None, k=0.12, op="s")
+            sc.chain([hd + (x, -1.55 + 0.1 * x * x, -1.12 - 0.4 * x * x - 0.12 * (1 - abs(x) / 0.6))
+                      for x in np.linspace(-0.6, 0.6, 5)], [0.16, 0.2, 0.22, 0.2, 0.16], GOLD_LT, k=0.25)
+        # the crown it swallowed: sunk crooked into the top of its head, the far side under the gold
+        cn = unit((0.45, 0.2, 1))
+        cc = hd + (0.35, 0.35, 1.25)
+        cu = unit(np.cross(cn, (0, 1, 0)))
+        cv = np.cross(cn, cu)
+        sc.torus(cc, cn, 1.15, 0.24, colour=GOLD_LT, k=0.08, sharp=0.95)
+        for i in range(7):
+            a = i * 2 * np.pi / 7 + 0.2
+            rd = np.cos(a) * cu + np.sin(a) * cv
+            rp = cc + rd * 1.15
+            sc.capsule(rp, rp + cn * 0.85 + rd * 0.12, 0.2, 0.08, GOLD_LT, k=0.06)
+            sc.sphere(rp + cn * 0.9 + rd * 0.13, 0.17, GOLD_LT, k=0.04)
+            if i % 2 == 0:
+                sc.sphere(rp + rd * 0.18, 0.17, (RUBY, SAPPH)[(i // 2) % 2], k=0.03, sharp=1.0)
 
-    # ---- the raised fist, swallowing a silver goblet
+    # ---- the low hand at its side, a silver goblet half swallowed by the fist
     hL = J["hdL"]
     sc.ellipsoid(hL, (1.45, 1.35, 1.5), GOLD, k=0.5, noise=(0.1, 2.5, 0))
-    g = unit((-0.25, -0.35, 1))
+    g = unit((0.3, -0.45, 1))
     gu, gv = perp_frame(g)
     bowl = hL + g * 2.9
     sc.capsule(hL + g * 0.2, bowl - g * 0.8, 0.32, 0.28, SILVER, k=0.08)  # stem, its foot already in the gold
@@ -1120,17 +1221,33 @@ def gold_elemental(sc):
     sc.chain([hL + g * 1.0 + gu * 0.95, hL + g * 1.7 + gu * 0.5, bowl - g * 0.7 + gu * 1.0, bowl + gu * 1.25],
              [0.5, 0.36, 0.32, 0.26], GOLD, k=0.2)  # gold creeping up it
 
-    # ---- the low fist, pouring itself out onto a hoard
+    # ---- the outstretched hand, palm down, pouring itself out of its fingertips onto a hoard
     hR = J["hdR"]
-    sc.ellipsoid(hR, (1.55, 1.45, 1.6), GOLD, k=0.5, noise=(0.1, 2.5, 0))
-    pool = np.array([-5.2, -6.6, 3.0])
-    pts = catmull([hR + (0, -0.6, -0.9), hR + (-0.5, -1.3, -2.8), pool + (0.5, 0.9, 4.6), pool + (-0.2, 0.3, 2.2),
-                   pool + (0, 0, 0.5)], 30)
-    rad = np.concatenate([np.linspace(0.85, 0.5, 12), np.full(12, 0.48), np.linspace(0.5, 0.85, 6)])
-    sc.chain(pts, list(rad), GOLD_LT, k=0.25, sharp=0.85)  # thick where it leaves the fist, spreading as it lands
+    fw = unit(J["hdR"] - J["elR"])
+    fs = unit(np.cross(fw, (0, 0, 1)))
+    sc.ellipsoid(hR + fw * 0.3, (1.35, 1.3, 0.75), GOLD, axes=(fw, fs), k=0.5, noise=(0.08, 2.5, 0))  # flat palm
+    tips = []
+    for o in (-1.5, -0.5, 0.5, 1.5):  # four heavy fingers drooping from it, soft as wax
+        f0 = hR + fw * 1.2 + fs * o * 0.42
+        tip = f0 + fw * (1.1 - 0.15 * abs(o)) + (0, 0, -0.9)
+        sc.chain([f0, f0 + fw * 0.7 + (0, 0, -0.15), tip], [0.36, 0.33, 0.32], GOLD, k=0.15)
+        tips.append(tip)
+    sc.capsule(hR - fs * 1.0 + fw * 0.2, hR - fs * 1.4 + fw * 1.2 + (0, 0, -0.5), 0.4, 0.34, GOLD, k=0.2)  # thumb
+    top = (tips[1] + tips[2]) / 2
+    pool = np.array([top[0], top[1], 3.0])
+    # the pour: a thick rope of molten gold falling plumb from the two middle fingers, beading as it falls
+    zs = np.linspace(top[2] + 0.1, 3.4, 14)
+    pts = [np.array([top[0] + 0.1 * np.sin(z * 0.7), top[1] + 0.08 * np.cos(z * 0.6), z]) for z in zs]
+    sc.chain(pts, list(np.linspace(0.62, 0.4, 11)) + [0.5, 0.7, 1.0], GOLD_LT, k=0.3, sharp=0.85)
+    for a in np.linspace(0, 2 * np.pi, 6, endpoint=False):  # the splash crown where it lands
+        dd = np.array([np.cos(a), np.sin(a), 0])
+        sc.chain([pool + (0, 0, 0.5) + dd * 0.6, pool + (0, 0, 0.9) + dd * 1.1, pool + (0, 0, 1.2) + dd * 1.35],
+                 [0.36, 0.3, 0.34], GOLD_LT, k=0.12)
+    for t in (tips[0], tips[3]):  # thinner drips off the outer fingers
+        sc.chain([t, t + (0, 0, -0.7), t + (0, 0, -1.2)], [0.32, 0.3, 0.38], GOLD_LT, k=0.15)
     sc.torus(pool + (0, 0, 0.45), (0, 0, 1), 0.75, 0.22, colour=GOLD_LT, k=0.2)  # where it lands, a thick ripple
     with sc.part("base"):
-        sc.ellipsoid(pool, (1.9, 1.5, 0.42), GOLD_LT, k=0.3, sharp=0.9)
+        sc.ellipsoid(pool, (1.6, 1.4, 0.42), GOLD_LT, k=0.3, sharp=0.9)
         for _ in range(26):  # the hoard: coins of every metal, heaped and scattered
             a = rng.uniform(0, 2 * np.pi); r_ = rng.uniform(1.6, 4.0)
             c = pool + (r_ * np.cos(a) * 0.9, r_ * np.sin(a) * 0.7 + 1.2, 0.0)
@@ -1199,9 +1316,15 @@ def crystal_elemental(sc):
     sc.material("satin", BAND, BAND_DK)
     base(sc, ground="#4a4650", rock="#38343e", grass="#5a5662", rocks=[(7, -4.5, 1.3, 1.0, 0.5)])
     rng = np.random.default_rng(31)
-    J = SKEL
+    # half out of the ground and down on one knee: the right leg broken free with the knee up and the forearm
+    # resting on it, the left arm one long crystal stabbed down into the earth, points growing up round the wound
+    J = rig(root=(0, 1.4, 3.2), waist=(0.2, 0.8, 7.6), chest=(0.9, -1.8, 11.2), head=(1.6, -4.0, 15.0),
+            elL=(6.0, -2.4, 8.8), hdL=(5.4, -4.4, 6.0), elR=(-3.7, -3.9, 8.2), hdR=(-2.8, -7.2, 9.6), yaw=15,
+            roll=18, span=3.6, neck=0.5)
     hd = J["head"]
     AMES = (AME_DK, AME, AME, AME_LT)
+    tk = np.linalg.norm(J["chest"] - J["root"]) / 13.6  # the trunk's length against the old standing one
+    td = unit(J["chest"] - J["root"])
 
     def cluster(c, d0, n, L0, w0, spread=0.45, cols=AMES, quartz=0.0):
         c, d0 = np.asarray(c, float), unit(d0)
@@ -1213,12 +1336,12 @@ def crystal_elemental(sc):
             prism(sc, c - d * 0.5, d, L_, w_, col, rng)
 
     # ---- the trunk: great prisms rising out of a stony matrix into the bottom of the geode
-    sc.ellipsoid(J["root"] + (0, 0, 0.1), (3.4, 3.0, 1.2), RIND_DK, k=0.5, noise=(0.1, 2.4, 0))
-    prism(sc, J["root"] + (0, 0, -0.4), (0.02, -0.05, 1), 11.0, 1.55, AME, spin=0.3)
+    sc.ellipsoid(J["root"] + (0, 0, 0.3), (4.2, 3.8, 1.6), RIND_DK, k=0.5, noise=(0.1, 2.4, 0))  # still half in it
+    prism(sc, J["root"] + (0, 0, -0.4), td, 11.0 * tk, 1.55, AME, spin=0.3)
     for i in range(6):
         a = i * 2 * np.pi / 6 + 0.4
         o = np.array([np.cos(a), np.sin(a), 0])
-        prism(sc, J["root"] + o * 1.3 + (0, 0, -0.3), o * 0.18 + (0, 0, 1), rng.uniform(6.5, 9.0),
+        prism(sc, J["root"] + o * 1.3 + (0, 0, -0.3), o * 0.18 + td, rng.uniform(6.5, 9.0) * tk,
               rng.uniform(0.85, 1.1), (AME_DK, AME, AME_LT)[i % 3], rng)
     for i in range(7):  # shorter points flaring out at its foot
         a = i * 2 * np.pi / 7 + 0.1
@@ -1235,7 +1358,8 @@ def crystal_elemental(sc):
         prism(sc, a0, tip - a0, np.linalg.norm(tip - a0), 1.3, (AME, AME_LT)[s_ > 0], rng)
         sc.sphere(sh, 1.15, AME_DK, k=0.3)
     sp0 = J["waist"] + (0, 0.3, 0)
-    prism(sc, sp0, hd - (0, 0, 0.8) - sp0, 11.0, 1.2, AME_DK, spin=0.8)  # the spine, up through the neck
+    prism(sc, sp0, hd - (0, 0, 0.8) - sp0, np.linalg.norm(hd - (0, 0, 0.8) - sp0) - 0.8, 1.2, AME_DK,
+          spin=0.8)  # the spine, up through the neck
     cluster(C + (0, 1.6, 0.4), (0, 1, 0.9), 4, 3.6, 0.72, spread=0.35, quartz=0.25)  # bursting from the back
     cluster(C + (-1.2, 1.4, -2.0), (-0.5, 1, 0.3), 3, 2.6, 0.6, spread=0.3)
     # ---- the geode: a stone nodule set in its chest, broken open on a hollow of points
@@ -1283,11 +1407,31 @@ def crystal_elemental(sc):
     cluster(J["shL"] + (0.4, 0.5, 0.7), (0.6, 0.4, 1), 5, 2.6, 0.55, quartz=0.3)
     cluster(J["elR"] + (0, 0.3, 0.3), (-0.6, 0.6, 0.4), 3, 1.8, 0.45)
     cluster(J["elL"] + (0.3, 0.3, 0), (0.7, 0.5, -0.2), 3, 1.6, 0.42)
-    # the low fist: a claw of points raking forward; the raised one: a cluster thrust up
-    sc.box(J["hdR"], (1.0, 0.95, 1.05), 0.1, AME_DK, axes=(unit(J["hdR"] - J["elR"]), (0, 0, 1)), k=0.3)
-    cluster(J["hdR"], (-0.2, -1, -0.5), 5, 2.4, 0.42, spread=0.35, cols=(AME, AME_LT, AME_PALE))
-    sc.box(J["hdL"], (0.95, 0.9, 1.0), 0.1, AME_DK, axes=(unit(J["hdL"] - J["elL"]), (1, 0, 0)), k=0.3)
-    cluster(J["hdL"] + (0, 0, 0.3), (0.1, -0.2, 1), 6, 2.6, 0.48, spread=0.4, quartz=0.35)
+    # the stabbing arm: the forearm runs on into one great point driven down through the hand into the earth, and
+    # points have grown up round where it went in
+    fd = unit(J["hdL"] - J["elL"])
+    sc.box(J["hdL"], (1.0, 0.95, 1.05), 0.1, AME_DK, axes=(fd, perp_frame(fd)[0]), k=0.3)
+    prism(sc, J["elL"], fd, (J["elL"][2] - 2.4) / -fd[2], 0.8, AME_LT, spin=0.5)
+    cluster(J["hdL"] + fd * 0.4, (0.6, -0.2, 0.7), 3, 1.4, 0.38, spread=0.4, cols=(AME, AME_LT, AME_PALE))
+    hit = J["elL"] + fd * ((J["elL"][2] - 3.1) / -fd[2])
+    cluster(hit, (0, 0, 1), 7, 2.0, 0.45, spread=0.6, cols=(AME, AME_LT, AME_PALE), quartz=0.3)
+    # the right leg, broken free of the ground: knee up, foot planted, bundled prisms like the arms
+    hip, knee, foot = J["root"] + (-1.7, -0.6, 1.6), np.array([-3.3, -4.0, 6.4]), np.array([-3.5, -5.6, 3.2])
+    for a, b, r_ in ((hip, knee, 1.4), (knee, foot, 1.2)):
+        d = unit(b - a)
+        L = np.linalg.norm(b - a)
+        u, v = perp_frame(d)
+        sc.box((a + b) / 2, (r_ * 0.55, r_ * 0.5, L / 2 + 0.3), 0.05, AME_DK, axes=(u, v), k=0.1)
+        for j in range(3):
+            ph = j * 2 * np.pi / 3 + rng.uniform(0, 1)
+            o = (np.cos(ph) * u + np.sin(ph) * v) * r_ * 0.45
+            prism(sc, a + o - d * 0.3, unit(d + o * 0.05), L + 0.4, r_ * 0.52, AMES[rng.integers(4)], rng)
+    sc.sphere(knee, 1.1, AME_DK, k=0.3)
+    cluster(knee + (-0.2, -0.3, 0.3), (-0.3, -1, 0.6), 3, 1.6, 0.4)
+    sc.box(foot + (0, -0.6, -0.2), (1.0, 1.5, 0.55), 0.1, AME_DK, k=0.2)  # the foot, a flat block
+    # the right hand, its forearm resting on the knee: a cluster thrust forward
+    sc.box(J["hdR"], (0.95, 0.9, 1.0), 0.1, AME_DK, axes=(unit(J["hdR"] - J["elR"]), (1, 0, 0)), k=0.3)
+    cluster(J["hdR"] + (0, -0.2, 0.3), (-0.2, -0.8, 0.6), 5, 2.2, 0.45, spread=0.4, quartz=0.35)
 
     # ---- the head: a cut gem set edge-on, flat facets and a pointed crown, angry slits cut in the two front faces
     hc = hd + (0, 0.15, 0.05)

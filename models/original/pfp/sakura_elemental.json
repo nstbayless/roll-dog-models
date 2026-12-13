@@ -1,13 +1,13 @@
 {
   "camera": {
-    "position": [0.0, -14.712, 21.382],
-    "focal_point": [0.0, -1.7, 22.52],
+    "position": [-2.2, -14.512, 20.182],
+    "focal_point": [-2.2, -1.5, 21.32],
     "view_up": [0.0, -0.087, 0.996],
     "projection": "perspective",
     "view_angle": 30.0
   },
   "light": {
-    "position": [-13.244, -20.615, 45.611],
+    "position": [-15.444, -20.415, 44.411],
     "color": "#fff2de",
     "intensity": 2.0
   },
@@ -31,7 +31,7 @@
     "ambient_intensity": 1.4,
     "bg": "#454b58",
     "bg_top": "#68707f",
-    "at": [0.0, -1.7, 22.8],
+    "at": [-2.2, -1.5, 21.6],
     "fwd": [0.0, -1.0, 0.0],
     "size": 7.0
   }
