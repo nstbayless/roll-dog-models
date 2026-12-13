@@ -441,6 +441,25 @@ def gun_seat(sc, army, seed, P0, d, floor_z, stool, hands, s=CREW_S, **kw):
     return crew(sc, army, seed, "seat", GUN_REF, P0, yaw, s, hands=hands, **kw)
 
 
+def leg_ik(P, feet):
+    """Seated legs reaching world ankles: feet {side: (ankle, pole)} -> crew(legs=) {side: (knee, ankle)}, the
+    knee bent toward `pole` (2-bone IK with SEAT_LEGS' bone lengths, hips as a seated crewman placed by P)."""
+    out = {}
+    for sd, (ank, pole) in feet.items():
+        i = 0 if sd == R else 1
+        hip0 = np.array((sgn(sd) * 1.2, 0.1, 16.3 - SEAT_DROP))
+        hip = P.w(hip0)
+        l1 = np.linalg.norm(np.subtract(SEAT_LEGS[i][0], hip0)) * P.s
+        l2 = np.linalg.norm(np.subtract(SEAT_LEGS[i][1], SEAT_LEGS[i][0])) * P.s
+        dv = np.asarray(ank, float) - hip
+        dl = min(np.linalg.norm(dv), l1 + l2 - 1e-3)
+        a = (l1 ** 2 - l2 ** 2 + dl ** 2) / (2 * dl)
+        pole = np.asarray(pole, float)
+        up = unit(pole - unit(dv) * np.dot(pole, unit(dv)))
+        out[sd] = (hip + unit(dv) * a + up * np.sqrt(max(l1 ** 2 - a ** 2, 0.0)), np.asarray(ank, float))
+    return out
+
+
 # ---------------------------------------------------------------- fittings the crew need
 def wheel_grips(c, n, r):
     """Two hands on a steering wheel at c (normal n toward the driver's chest, radius r): grips at 10 and 2."""
@@ -579,7 +598,8 @@ def ma_jeep_crewed(sc):
 # ================================================================ the cult
 def ct_jeep_crewed(sc):
     """The cult tourer and three of the faithful: the driver lounging back, one fist on top of the wheel and the
-    other on its rim; beside him a zealot half out of his seat, hunched over the windscreen with one fist on its rail,
+    other on its rim, boots on the footwell mat behind the dash; beside him a zealot half stood up off his seat, boots
+    planted in the footwell, hunched over the windscreen with one fist on its rail,
     a wavy kris brandished high in the other and a rifle slung across his back; and behind them a demure acolyte,
     knees together, hands folded in her lap over a flintlock, her masked head bowed."""
     fig = veh.VEHICLES["ct_jeep"](sc)
@@ -590,7 +610,12 @@ def ct_jeep_crewed(sc):
     top = {R: ("bar", wc + up * 1.9 + X * 0.3, X, unit(-n - up), (-1, 0.4, -0.5)),
            L: wheel_grips(wc, n, 1.9)[L]}   # still lounging back, but the left fist is closed on the rim too
 
-    seated(sc, "ct", 61, V(2.1, -1.9, 7.9), hands=top, lean=-0.4, head_tilt=-0.25, head_turn=0.3)
+    # the driver sat back against the seat back, thighs level over the cushion's front edge and shins straight down
+    # in the footwell behind the dash, boots flat on the mat, toes in under the dash
+    at = V(2.1, -1.4, 7.9)
+    legs = leg_ik(placement("ct", SEAT_REF, at), {sd: (V(2.1 + sgn(sd) * 0.65, -4.75, 5.45), (0, -0.2, 1))
+                                                  for sd in (R, L)})
+    seated(sc, "ct", 61, at, hands=top, lean=-0.4, head_tilt=-0.25, head_turn=0.3, legs=legs)
 
     def brandish(f, P):  # right fist up over the head with the kris, point skyward and shaking
         g = f.J["shoulderR"] + np.array([-1.3, -2.6, 5.2])
@@ -603,8 +628,12 @@ def ct_jeep_crewed(sc):
                  k=0.06)
 
     rail = {L: ("bar", V(-0.9, -5.4, 10.6), X, unit((0, -0.5, -1)), (1, 0.6, -0.4))}
-    seated(sc, "ct", 62, V(-2.1, -2.7, 8.1), hands=rail, arms=brandish, lean=0.5, twist=0.2, head_tilt=0.15,
-           head_turn=-0.25)
+    # half stood up off the cushion, boots planted on the footwell mat, knees bent and a little apart behind the dash
+    at = V(-2.1, -2.45, 10.0)
+    legs = leg_ik(placement("ct", SEAT_REF, at), {R: (V(-3.1, -4.35, 5.45), (-0.5, -1, 0.3)),
+                                                  L: (V(-1.1, -4.35, 5.45), (0.5, -1, 0.3))})
+    seated(sc, "ct", 62, at, hands=rail, arms=brandish, lean=0.5, twist=0.2, head_tilt=0.15, head_turn=-0.25,
+           legs=legs)
 
     def demure(f, P):  # hands folded in the lap, one over the other, resting on a flintlock laid across it
         # frame points (f.t would take the seated drop off again and sink them under the thighs)
