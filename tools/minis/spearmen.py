@@ -16,6 +16,7 @@ import numpy as np
 
 from body import R, L, sgn
 from scene import unit, perp_frame
+from sdf import eval_list
 from marines import grip_on, rot
 
 import elfarmy as ea
@@ -109,6 +110,42 @@ def moonleaf_pike(sc, B, d, Lp, face):
         streamer(sc, s0 - d * 2.0, d, -w + v * 0.3, 7.0, 1.3, E["IVORY"], seed=3, amp=0.4)
 
 
+def cloth_tent(sc, a, d, L, colour, seed=0):
+    """Cloak cloth pushed out by a rod (a sheathed sword) that runs from a along d for L and through the cloak:
+    call it after the cloak and before the rod. A gentle bulge where the rod pushes the cloth out, the cloth gathered
+    in a short tented sleeve round it with a rolled lip it emerges from, and soft folds radiating from the push
+    point, the longest falling with gravity. Returns the push point (None if the rod misses the cloth)."""
+    d = unit(d)
+    P = sc.surface(a + d * L, -d, reach=L)  # the cloak's outer face, met coming back from the rod's far end
+    if P is None:
+        return None
+    T = sc.table
+    g = np.array([eval_list(T, np.array([P + o], np.float32))[0] - eval_list(T, np.array([P - o], np.float32))[0]
+                  for o in np.eye(3) * 0.05])
+    n = unit(g)  # the cloth's outward normal there
+    t1 = unit(d - n * np.dot(d, n))  # in the cloth: along the rod, and across it
+    t2 = unit(np.cross(n, t1))
+    sc.ellipsoid(P - n * 0.1 + t1 * 0.2, (1.9, 1.45, 0.6), colour, axes=(t1, t2), k=0.5)  # the bulge
+    sc.capsule(P - d * 0.6, P + d * 0.75, 0.8, 0.5, colour, k=0.35)  # the cloth tented round the rod
+    sc.torus(P + d * 0.72, d, 0.45, 0.13, colour=colour, k=0.06)  # rolled lip the rod comes out of
+    down = np.array([0, 0, -1.0]) - n * (-n[2])
+    down = unit(down) if np.linalg.norm(down) > 1e-6 else -t2
+    rng = np.random.default_rng(seed)
+    for ang, ln in ((0, 3.3), (-0.6, 2.7), (0.65, 2.5), (-1.6, 1.8), (1.7, 1.9)):
+        ang += rng.normal(0, 0.08)
+        c, s = np.cos(ang), np.sin(ang)
+        u = unit(down * c + np.cross(n, down) * s)  # rotate `down` about n
+        pts = []
+        for t in np.linspace(0.95, ln + 0.4, 6):  # from just outside the tented sleeve
+            q = sc.surface(P + u * t + n * 1.5, -n, reach=3.0)
+            if q is None or abs(np.dot(q - (pts[-1] if pts else P), n)) > (0.6 if pts else 1.2):
+                break  # off the cloth's edge, or onto something else
+            pts.append(q)
+        if len(pts) > 2:
+            sc.chain(pts, list(np.linspace(0.25, 0.06, len(pts))), colour, k=0.24)
+    return P
+
+
 def elf_pike(sc):
     """Pikeman of the elven host at the port: striding, the moonleaf pike grounded ahead of the leading foot and
     sloped back over the right shoulder, left hand crossing high on the pole; moon-blade sheathed on the left hip,
@@ -125,6 +162,7 @@ def elf_pike(sc):
     # the moon-blade sheathed on the left hip, hilt forward
     sd_ = unit(rot(f, (0.35, 0.9, -0.55)))
     top = f.J["hipL"] + rot(f, (1.15, -1.1, 0.6))
+    print("elf pike: sword pushes the cloak out at", cloth_tent(sc, top, sd_, 7.4, ea.E["NIGHT"], seed=seed))
     ea.scabbard(sc, top, sd_, L=7.4)
     with sc.tag("hilt"):
         sc.capsule(top - sd_ * 0.2, top - sd_ * 1.0, 0.36, 0.3, ea.E["SILVER"], k=0.05)  # throat and guard
