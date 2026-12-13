@@ -110,11 +110,12 @@ def moonleaf_pike(sc, B, d, Lp, face):
         streamer(sc, s0 - d * 2.0, d, -w + v * 0.3, 7.0, 1.3, E["IVORY"], seed=3, amp=0.4)
 
 
-def cloth_tent(sc, a, d, L, colour, seed=0):
-    """Cloak cloth pushed out by a rod (a sheathed sword) that runs from a along d for L and through the cloak:
-    call it after the cloak and before the rod. A gentle bulge where the rod pushes the cloth out, the cloth gathered
-    in a short tented sleeve round it with a rolled lip it emerges from, and soft folds radiating from the push
-    point, the longest falling with gravity. Returns the push point (None if the rod misses the cloth)."""
+def cloth_over(sc, a, d, L, colour, r_rod=0.33):
+    """A rod (a sheathed sword) running from a along d for L out through the cloak, the cloth on its top side
+    only: call it after the cloak and before the rod. The cloth parts in a short slit below where the rod comes
+    out, so its underside is bare over the dark opening, while above it the cloth is lifted and rides over its top
+    like a lean-to, with a soft bulge and two gentle folds running up off it. Returns the point where the rod
+    leaves the cloth (None if it misses)."""
     d = unit(d)
     P = sc.surface(a + d * L, -d, reach=L)  # the cloak's outer face, met coming back from the rod's far end
     if P is None:
@@ -123,26 +124,36 @@ def cloth_tent(sc, a, d, L, colour, seed=0):
     g = np.array([eval_list(T, np.array([P + o], np.float32))[0] - eval_list(T, np.array([P - o], np.float32))[0]
                   for o in np.eye(3) * 0.05])
     n = unit(g)  # the cloth's outward normal there
-    t1 = unit(d - n * np.dot(d, n))  # in the cloth: along the rod, and across it
-    t2 = unit(np.cross(n, t1))
-    sc.ellipsoid(P - n * 0.1 + t1 * 0.2, (1.9, 1.45, 0.6), colour, axes=(t1, t2), k=0.5)  # the bulge
-    sc.capsule(P - d * 0.6, P + d * 0.75, 0.8, 0.5, colour, k=0.35)  # the cloth tented round the rod
-    sc.torus(P + d * 0.72, d, 0.45, 0.13, colour=colour, k=0.06)  # rolled lip the rod comes out of
-    down = np.array([0, 0, -1.0]) - n * (-n[2])
-    down = unit(down) if np.linalg.norm(down) > 1e-6 else -t2
-    rng = np.random.default_rng(seed)
-    for ang, ln in ((0, 3.3), (-0.6, 2.7), (0.65, 2.5), (-1.6, 1.8), (1.7, 1.9)):
-        ang += rng.normal(0, 0.08)
-        c, s = np.cos(ang), np.sin(ang)
-        u = unit(down * c + np.cross(n, down) * s)  # rotate `down` about n
+    up = unit(np.array([0, 0, 1.0]) - n * n[2])  # up the cloth, and across it
+    side = unit(np.cross(n, up))
+    # the slit: probe the bare cloth first, then cut a shallow parting that widens a little as it falls
+    t1 = d - n * np.dot(d, n)  # under the rod: the slit runs the way it leaves the cloth
+    t1 = unit(t1) if np.linalg.norm(t1) > 0.2 else -up
+    cuts = []
+    for v in np.arange(0.0, 1.61, 0.2):
+        p0 = P + t1 * v
+        Q = sc.surface(p0 + n * 1.5, -n, reach=3.0)
+        if Q is None or abs(np.dot(Q - p0, n)) > 0.6:
+            break
+        cuts.append(Q - n * 0.05)
+    for i in range(len(cuts) - 1):
+        f0, f1 = i / max(1, len(cuts) - 1), (i + 1) / max(1, len(cuts) - 1)
+        sc.capsule(cuts[i], cuts[i + 1], 0.3 + 0.1 * f0, 0.3 + 0.1 * f1, None, op="s", k=0.06)
+    # the lean-to: cloth from above the rod out along its top, resting on it
+    rup = unit(up - d * np.dot(up, d))  # the rod's top side
+    tip = P + d * 0.9 + rup * (r_rod + 0.15)
+    sc.ellipsoid(P + up * 0.95 - n * 0.05, (1.25, 1.35, 0.45), colour, axes=(side, up), k=0.5)  # the bulge
+    sc.capsule(P + up * 1.1 - n * 0.15, tip, 0.5, 0.28, colour, k=0.4)
+    for s_ in (-1, 1):  # two gentle folds running up off it
+        u = unit(up + side * 0.75 * s_)
         pts = []
-        for t in np.linspace(0.95, ln + 0.4, 6):  # from just outside the tented sleeve
+        for t in np.linspace(0.7, 2.6, 6):
             q = sc.surface(P + u * t + n * 1.5, -n, reach=3.0)
             if q is None or abs(np.dot(q - (pts[-1] if pts else P), n)) > (0.6 if pts else 1.2):
                 break  # off the cloth's edge, or onto something else
             pts.append(q)
         if len(pts) > 2:
-            sc.chain(pts, list(np.linspace(0.25, 0.06, len(pts))), colour, k=0.24)
+            sc.chain(pts, list(np.linspace(0.22, 0.06, len(pts))), colour, k=0.3)
     return P
 
 
@@ -162,7 +173,7 @@ def elf_pike(sc):
     # the moon-blade sheathed on the left hip, hilt forward
     sd_ = unit(rot(f, (0.35, 0.9, -0.55)))
     top = f.J["hipL"] + rot(f, (1.15, -1.1, 0.6))
-    print("elf pike: sword pushes the cloak out at", cloth_tent(sc, top, sd_, 7.4, ea.E["NIGHT"], seed=seed))
+    print("elf pike: sword leaves the cloak at", cloth_over(sc, top, sd_, 7.4, ea.E["NIGHT"]))
     ea.scabbard(sc, top, sd_, L=7.4)
     with sc.tag("hilt"):
         sc.capsule(top - sd_ * 0.2, top - sd_ * 1.0, 0.36, 0.3, ea.E["SILVER"], k=0.05)  # throat and guard
