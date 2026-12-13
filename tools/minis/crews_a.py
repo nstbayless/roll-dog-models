@@ -192,7 +192,7 @@ def _body(sc, army, seed, pose, kw):
     if seat and kw.get("_legs"):
         legs = _legs_to(legs, kw["_legs"], drop)
     kw.pop("_legs", None)
-    toes = {R: (-0.1, -1, -0.15), L: (0.1, -1, -0.15)}
+    toes = {R: (-0.1, -1, -0.15), L: (0.1, -1, -0.15), **kw.pop("_toes", {})}
     if army == "mr":
         if seat:
             f = Figure(sc, mr.SKINS[seed % len(mr.SKINS)], build="muscular", drop=drop, **kw)
@@ -370,6 +370,8 @@ def crew(sc, army, seed, pose, ref, at, yaw=0.0, s=CREW_S, hands=None, arms=None
     P = Place(ref, at, yaw, s, tilt)
     if kw.get("legs"):  # {side: (knee, ankle)} in world space -> the frame
         kw["_legs"] = {sd: (P.f(k_), P.f(a_)) for sd, (k_, a_) in kw.pop("legs").items()}
+    if kw.get("feet_dir"):  # opt-in {side: world toe direction} for seated feet (elf only)
+        kw["_toes"] = {sd: P.fd(unit(t_)) for sd, t_ in kw.pop("feet_dir").items()}
     r0, e0 = len(sc.rows), len(sc.extra)
     with isolated(sc), nobase():
         f = _body(sc, army, seed, pose, kw)
@@ -634,8 +636,25 @@ def elf_jeep_crewed(sc):
         place_hand(f, L, p, unit(f.hp(-0.15, -1.9, 1.6) - p), unit(hd - p), "open", pole=(1, 0.1, -0.9))
 
     grips = wheel_grips(wc, n, 1.6)
-    seated(sc, "elf", 71, V(1.55, -0.3, 6.05), hands={R: grips[R]}, arms=facepalm, head_tilt=0.35, head_turn=0.1,
-           lean=0.12)
+
+    def footwell(x, hy):  # thighs sloping down under the dash lip, shins and boots buried in the cowl below the glass
+        return {sd: (V(x + sgn(sd) * 0.62, hy - 3.05, 6.1), V(x + sgn(sd) * 0.6, hy - 5.3, 4.2)) for sd in (R, L)}
+
+    def dash_cut(r0):  # cut the front crew's legs off at a plane hidden under the dash lip / cockpit floor, so the
+        # buried shins and boots leave no paint on the cowl (clip slot of each union part added since r0)
+        cn, cp = unit((0, -1, -1.2)), V(0, -2.4, 6.6)
+        for row in sc.rows[r0:]:
+            if row[1] != 0:
+                continue
+            for j in (10, 14):
+                if not np.any(row[j:j + 3]):
+                    row[j:j + 3], row[j + 3] = cn, -cn.dot(cp)
+                    break
+
+    # the driver sat right back against his seat's leaf back
+    r0 = len(sc.rows)
+    seated(sc, "elf", 71, V(1.55, 0.15, 6.05), hands={R: grips[R]}, arms=facepalm, head_tilt=0.35, head_turn=0.1,
+           lean=-0.18, legs=footwell(1.55, 0.0))
 
     def duck(f, P):  # right hand pressed flat on the top of her helm
         hd = f.J["head"]
@@ -643,7 +662,12 @@ def elf_jeep_crewed(sc):
         place_hand(f, R, top, unit(f.hp(0.6, 0.6, 1.6) - f.hp(-0.35, 0.35, 2.05)), unit(hd - f.hp(0, 0.2, 1)), "open",
                    pole=(-1, 0.3, 0.2))
 
-    seated(sc, "elf", 72, V(-1.55, -0.3, 6.05), lean=0.55, head_tilt=-0.65, head_turn=-0.15, arms=duck)
+    seated(sc, "elf", 72, V(-1.55, -0.3, 6.05), lean=0.55, head_tilt=-0.65, head_turn=-0.15, arms=duck,
+           legs=footwell(-1.55, -0.45))
+    dash_cut(r0)
+    # a dash lip carried back from the cowl under the glass: the front crew's thighs run in under it, the footwell
+    # a shadowed recess below
+    sc.box(V(0, -2.15, 6.7), V(2.0, 0.5, 0.25), 0.2 * VS, E["IVORY"], k=0.15)
     # the rifle's stock on its arch (as drawn by elfarmy.elf_jeep_b): mid-stock and butt, in world space
     arch = ea.bez((-3.9, 2.2, 4.6), (-3.8, 1.8, 12.8), (3.8, 1.8, 12.8), (3.9, 2.2, 4.6), n=15)
     yoke = arch[7] + np.array([0, 0.3, 1.2])
@@ -659,7 +683,22 @@ def elf_jeep_crewed(sc):
     hb = unit(Gb - Gm)
     palm = unit((-0.7, 0, -0.7))
     hands = {R: ("bar", Gb, -hb, palm, (-1, 0.2, -0.6)), L: ("bar", Gm, hb, palm, (1, 0.2, -0.6))}
-    seated(sc, "elf", 73, seat, yaw=yaw, hands=hands, tilt=(Y, th), lean=-0.1, head_tilt=0.2, female=True)
+    # straddling the left rear seat's leaf back: the left boot planted flat on the far rear seat's cushion (top
+    # z 6.05), the right one on the rear deck behind the seat backs (z ~6.7); knees bent up between (2-bone IK)
+    Pg = Place(SEAT_REF, seat, yaw, CREW_S, (Y, th))
+    gl = {}
+    for sd, ank, pole in ((L, V(-1.0, 3.9, 6.45), (0, -0.3, 1)), (R, V(-0.3, 7.2, 7.1), (0, 0.3, 1))):
+        i = 0 if sd == R else 1
+        hip = Pg.w((sgn(sd) * 1.2, 0.1, 16.3 - SEAT_DROP))
+        l1 = np.linalg.norm(np.subtract(SEAT_LEGS[i][0], (sgn(sd) * 1.2, 0.1, 16.3 - SEAT_DROP))) * Pg.s
+        l2 = np.linalg.norm(np.subtract(SEAT_LEGS[i][1], SEAT_LEGS[i][0])) * Pg.s
+        dv = ank - hip
+        dl = min(np.linalg.norm(dv), l1 + l2 - 1e-3)
+        a = (l1 ** 2 - l2 ** 2 + dl ** 2) / (2 * dl)
+        up = unit(np.asarray(pole, float) - unit(dv) * np.dot(pole, unit(dv)))
+        gl[sd] = (hip + unit(dv) * a + up * np.sqrt(max(l1 ** 2 - a ** 2, 0.0)), ank)
+    seated(sc, "elf", 73, seat, yaw=yaw, hands=hands, tilt=(Y, th), lean=-0.1, head_tilt=0.2, female=True,
+           legs=gl, feet_dir={L: (-1, -0.15, 0), R: (-1, 0.25, 0)})
     veh.ground_cut(sc)
     return fig
 
