@@ -5,8 +5,10 @@ Shows the generated miniatures in models/original (whole models only: the _base 
 skipped), grouped into categories. It opens on the category list (Up/Down picks, Enter opens; each category shows its
 model count). In a category: drag to turn (the zenith stays up), scroll to zoom, Left/Right arrows flip between models,
 Page Up/Down jump 10; the mouse back/forward buttons work like Left/Right; running off either end carries on into the next/previous category. Escape or Backspace goes back
-to the category list. Categories are hand-sorted by theme in categories.json (models folder); army models (lg_, sq_, rd_,
-ma_, ct_) go to their army, fmr_ ones to the misremembered, orc_, elf_ and kobold_ to their armies, goblin_ to demihuman, and anything not yet sorted falls back to the tools/minis module registering it.
+to the category list. Categories are hand-sorted by theme in categories.json (models folder); faction models (lg_, sq_, rd_,
+ma_, ct_) go to their faction, fmr_ ones to the misremembered, orc_, elf_ and kobold_ to their factions, goblin_ to demihuman, and anything not yet sorted falls back to the tools/minis module registering it.
+Within a faction, models run in sections (fodder, role, vehicle; from faction_sections.json in the models folder), a
+faction model not listed there last under "unsorted"; the title shows the section.
 c cycles the model's named colour schemes (original, then each in models/original/<name>.schemes.npz, or the
 older models/original/schemes/<name>.json maps where that is missing or stale: see tools/minis/schemes.py) (shown by number only: scheme names are internal); the choice carries on to the next models, falling back to the original where one has fewer.
 l cycles the level of detail: the stored mesh (slim: dense only where shape or paint changes fast, see
@@ -54,10 +56,11 @@ PARTS = ("_base", "_figure")
 LODS = (None, 8000)  # l cycles these triangle counts (None = the stored mesh)
 FADE = 0.07  # seconds to cross-fade between impostor elevation rows (yaw steps switch at once)
 MINIS = Path(__file__).parent / "tools" / "minis"
-ARMY = {"lg": "legion (army)", "sq": "squad (army)", "rd": "raiders (army)", "ma": "marines (army)", "pa": "power armour (army)",
-        "ct": "cultists (army)"}  # name prefix -> army, listed first
-PREFIX = dict(ARMY, fmr="misremembered (army)", orc="orcs (army)", goblin="demihuman",
-              elf="elves (army)", kobold="kobolds (army)", skel="skeletons (army)")  # name prefix -> category, if not in categories.json
+FACTION = {"lg": "legion (faction)", "sq": "squad (faction)", "rd": "raiders (faction)", "ma": "marines (faction)",
+           "pa": "power armour (faction)", "ct": "cultists (faction)"}  # name prefix -> faction, listed first
+PREFIX = dict(FACTION, fmr="misremembered (faction)", orc="orcs (faction)", goblin="demihuman",
+              elf="elves (faction)", kobold="kobolds (faction)", skel="skeletons (faction)")  # name prefix -> category, if not in categories.json
+SECTIONS = ("fodder", "role", "vehicle")  # a faction's models in this order, then any not yet sorted ("unsorted")
 LABEL = {"characters2": "characters"}  # module -> fallback category, where they differ
 
 
@@ -99,7 +102,7 @@ def load_categories(root):
 
 
 def category(stem, chosen, reg):
-    """The hand-chosen category, else the army by name prefix, else the registering module (new models land
+    """The hand-chosen category, else the faction by name prefix, else the registering module (new models land
     there until they're sorted into categories.json)."""
     if stem in chosen:
         return chosen[stem]
@@ -107,6 +110,27 @@ def category(stem, chosen, reg):
     if pre in PREFIX and "_" in stem:
         return PREFIX[pre]
     return reg.get(stem, "other")
+
+
+def load_sections(root):
+    """faction_sections.json in the models folder: {"fodder": ["model", ...], "role": [...], "vehicle": [...]}, every
+    faction model in one. Returns model -> section ({} if the file is missing)."""
+    try:
+        d = json.loads((root / "faction_sections.json").read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        d = {}
+    return {n: s for s, names in d.items() for n in names}
+
+
+def section(stem, sections):
+    """A faction model's section: fodder, role or vehicle, or "unsorted" if faction_sections.json lacks it."""
+    return sections.get(stem, "unsorted")
+
+
+def section_rank(stem, sections):
+    """Sort key for a model within a faction: its section's place (unsorted last)."""
+    s = section(stem, sections)
+    return SECTIONS.index(s) if s in SECTIONS else len(SECTIONS)
 
 
 class XNav:
@@ -193,8 +217,12 @@ class Viewer:
         cats = {}
         for p in self.files:
             cats.setdefault(category(p.stem, chosen, reg), []).append(p)
+        self.sections = load_sections(root)
+        for c, fs in cats.items():
+            if c.endswith("(faction)"):  # fodder, role, vehicle, unsorted; stable, so name order within each
+                fs.sort(key=lambda p: section_rank(p.stem, self.sections))
         rank = {}
-        for c in sorted(set(ARMY.values()) | {c for c in order if c.endswith("(army)")}) + order:  # armies,
+        for c in sorted(set(FACTION.values()) | {c for c in order if c.endswith("(faction)")}) + order:  # factions,
             # then categories.json's order,
             rank.setdefault(c, len(rank))
         self.cats = sorted(cats.items(), key=lambda kv: (rank.get(kv[0], len(rank)), kv[0]))  # then the rest
@@ -704,7 +732,10 @@ class Viewer:
 
     def draw_text(self):
         f = self.cur[self.i]
-        self.set_text("title", f"{self.cats[self.c][0]}  {self.i + 1}/{len(self.cur)}   {f.stem.replace('_', ' ')}"
+        cat = self.cats[self.c][0]
+        if cat.endswith("(faction)"):
+            cat += f" > {section(f.stem, self.sections)}"  # ASCII: VTK's built-in font may lack a ›
+        self.set_text("title", f"{cat}  {self.i + 1}/{len(self.cur)}   {f.stem.replace('_', ' ')}"
                       + (f"   [{self.pfp_label}]" if self.pfp else "   [impostor]" if self.impostor else "")
                       + (f"   colours: {self.scheme_label}" if self.scheme_label else "")
                       + (f"   detail: {self.lod_label}" if self.lod_label else ""),

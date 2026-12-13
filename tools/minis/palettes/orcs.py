@@ -11,7 +11,7 @@ clan colour while weapons stay iron; loin flaps and capes carry the clan pattern
 from schemes import (Scheme, hue, hexes, mats, base, figure, lum, sat, hsv, to, ramp, exact, keep, tag,
                      halves, checks, camo, hem, stripes, chevron, darker)
 
-MEMBERS = dict(prefixes=("orc_",), names=("orc",), categories=("orcs (army)",))
+MEMBERS = dict(prefixes=("orc_",), names=("orc",), categories=("orcs (faction)",))
 
 IRON, IRON_LT, STEEL, VDARK = "#3a3835", "#5d5953", "#8a8c88", "#24221f"
 RUST = "#764328"

@@ -12,7 +12,7 @@ for the drow.
 from schemes import (Scheme, hue, hexes, mats, base, figure, lum, sat, hsv, to, ramp, exact, keep, tag,
                      halves, chevron, hem, stripes, camo, darker)
 
-MEMBERS = dict(prefixes=("elf_",), names=(), categories=("elves (army)",))
+MEMBERS = dict(prefixes=("elf_",), names=(), categories=("elves (faction)",))
 
 SKINS = ("#f0d2bc", "#e0b898", "#b9875f", "#8a5b3d", "#f5dccb", "#6f4732", "#e8c4a6", "#b88a64", "#e9c9ad")
 EYES = ("#4a7a4a", "#4a6a3a", "#6a5a3a", "#3a5a4a", "#5a4a2a", "#5a7a3a", "#3d7a5a", "#4a6a3a")

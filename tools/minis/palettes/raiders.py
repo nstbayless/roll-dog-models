@@ -12,7 +12,7 @@ from schemes import (Scheme, Rule, hue, hexes, mats, base, figure, lum, sat, hsv
                      checks, stripes, rgbhex)
 import palette as pal_
 
-MEMBERS = dict(prefixes=("rd_",), names=("wasteland_bus",), categories=("raiders (army)",))
+MEMBERS = dict(prefixes=("rd_",), names=("wasteland_bus",), categories=("raiders (faction)",))
 
 RUST, SCRAP, SCRAP_DK, RUBBER = "#8a5232", "#7a7068", "#4d4844", "#1d1c1c"
 LEATHER, LEATHER_DK, CLOTH, DUST = "#4a3022", "#2e1e16", "#6b5a48", "#a58a64"

@@ -3,7 +3,7 @@
 
     uv run tools/minis/schemes.py [names... | prefixes ending in _] [--render] [--list] [--tags] [--json]
 
-For every model an army palette covers (or just the ones named) this re-runs the model's code WITHOUT meshing,
+For every model a faction palette covers (or just the ones named) this re-runs the model's code WITHOUT meshing,
 once per scheme with sc.scheme set to the scheme's name, applies the scheme's rules to every paint point and
 blends the result onto the existing PLY's vertices exactly as the build does (same nearest point, same soft
 edges). It writes models/original/<name>[_base|_figure].schemes.npz (generated, gitignored: RGB and material per
@@ -25,7 +25,7 @@ Three powers on top of the per-paint rules:
 Holy magic is gold in every scheme: holy paints (the holy glows, and any paint tagged "holy") are skipped by every
 scheme rule. Only a model's OVERRIDES can change them, and doing so prints a warning.
 
-Authoring: one module per army or category in tools/minis/palettes/ (e.g. palettes/elves.py), so agents don't
+Authoring: one module per faction or category in tools/minis/palettes/ (e.g. palettes/elves.py), so agents don't
 edit the same file:
 
     from schemes import Scheme, hue, hexes, mats, base, figure, lum, hsv, to, ramp, exact, keep, tag, stripes
@@ -53,8 +53,8 @@ Rules run in order, each on the paint as left by the rules before it; matchers t
 hexes(), which tests the original. A pattern does not change the paint's colour for later rules: it is laid
 over the final colour at the end (pattern colour None keeps the paint's own colour there; a callable gets the
 final paint, e.g. darker(0.6)). Material names: matte skin leather satin gloss metal glow clear.
-Members can come from several palette modules (e.g. a category-wide module and an army module): schemes with
-the same name are merged, category modules' rules first, then army modules'. A model's OVERRIDES run after
+Members can come from several palette modules (e.g. a category-wide module and a faction module): schemes with
+the same name are merged, category modules' rules first, then faction modules'. A model's OVERRIDES run after
 all of them on every paint, unfreezing first, so their exact() wins over the schemes' exact() and keep().
 """
 import colorsys
@@ -475,14 +475,14 @@ def members(mod, name, cats, module):
 
 
 def schemes_for(name, mods, cats, module):
-    """[(scheme name, rules, override rules)] for a model: category modules' rules first, then army modules';
+    """[(scheme name, rules, override rules)] for a model: category modules' rules first, then faction modules';
     the model's OVERRIDES are kept apart, since they run after everything else and may change frozen paints."""
     hits = [md for md in mods if members(md, name, cats, module)]
     hits.sort(key=lambda md: 0 if getattr(md, "MEMBERS", {}).get("categories") and not
               getattr(md, "MEMBERS", {}).get("prefixes") else 1)
     order, rules, over = [], {}, {}
     # MODEL_SCHEMES = {"model": [Scheme(...), ...]}: a model's own named schemes, replacing every module's shared
-    # SCHEMES for it (non-army categories: a hermit crab wants "tide pool", not the category's "cinder")
+    # SCHEMES for it (non-faction categories: a hermit crab wants "tide pool", not the category's "cinder")
     own = [s for md in hits for s in getattr(md, "MODEL_SCHEMES", {}).get(name, [])]
     for md in ([] if own else hits):
         for s in getattr(md, "SCHEMES", []):

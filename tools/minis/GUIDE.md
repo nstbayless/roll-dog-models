@@ -7,7 +7,24 @@ and renders a preview PNG. Nothing is sculpted by hand, and there are no model f
 Read this file first, then `NOTES.md`, which lists pitfalls we hit and the rule that avoids each one.
 
 When you add a model, also list it under a themed category in `models/original/categories.json` (the viewer's
-category menu). Army models (`lg_`, `sq_`, `rd_`, `ma_`, `ct_`) need no entry: they go to their army; `fmr_` ones go to "misremembered (army)" (the fae category, including the fae_ bean sidhe, knights, owl wizard and grenade fairy, is listed under "fae"); `orc_`, `elf_` and `kobold_` go to the orcs, elves and kobolds armies; `goblin_` to demihuman.
+category menu). Faction models (`lg_`, `sq_`, `rd_`, `ma_`, `pa_`, `ct_`) need no entry: they go to their faction; `fmr_` ones go to "misremembered (faction)" (the fae category, including the fae_ bean sidhe, knights, owl wizard and grenade fairy, is listed under "fae"); `orc_`, `elf_`, `kobold_` and `skel_` go to the orcs, elves, kobolds and skeletons factions; `goblin_` to demihuman.
+
+A new faction model also goes in exactly one section of `models/original/faction_sections.json` (`{"fodder": [...],
+"role": [...], "vehicle": [...]}`, each list sorted by name); the viewers order a faction fodder, role, vehicle and
+show a model missing from it last, under "unsorted". The rules:
+- **fodder**: the basic line troops fielded in numbers: riflemen (`rifleman*`, `rifle`, `soldier`, `trooper`,
+  `kneeling`, `aiming`, `sentry`), the basic pike / halberd / spear / glaive / shield line, basic archers
+  (`archer`, `crossbow`, `longbow`, `javelin`, `fern_bow`), basic swords (`elf_blade`, `fern_sword`), the faction's
+  `risen`, its `wounded` trooper, and mooks (`orc`, `skeleton`, `skeleton_blunderbuss`, `skel_pistol`, `rd_scav`,
+  `ct_acolyte`, `ct_zealot`, `ct_prostrate`).
+- **role**: everyone on foot or on an animal with a distinct job or rank: leaders, casters, medics, radio, snipers,
+  marksmen, scouts, grenadiers, shotgunners, breachers, heavy and rocket weapons, flamers, flyers (jump packs and
+  wings), the melee specialists (axe, hammer, chainsaw, butcher, whip, sword_pistol, cursed_blade, martial,
+  quarterstaff, psycho), musicians, bearers, porters (`packrat`), hostages, reporters, and `cavalry` (any rider on
+  an animal or beast mount is role, never vehicle).
+- **vehicle**: wheels, tracks, an engine or a war machine: `apc`, `car`, `jeep`, `tank`, `tanker` (the fuel truck),
+  `bike`, every `*_crewed`, `rider` (all ride motorbikes or hover-bikes), `wasteland_bus`, and the fixed guns
+  (`emplacement`, `turret`).
 
 ## Files
 

@@ -1,5 +1,5 @@
 {
- "misremembered (army)": [
+ "misremembered (faction)": [
   "fmr_axe",
   "fmr_cursed_blade",
   "fmr_fern_bow",
@@ -41,7 +41,7 @@
   "neanderthal_f",
   "nurse"
  ],
- "elves (army)": [
+ "elves (faction)": [
   "elf_longbow",
   "elf_archer",
   "elf_bazooka",
@@ -139,7 +139,7 @@
   "cow_halberd",
   "centaur_bow"
  ],
- "orcs (army)": [
+ "orcs (faction)": [
   "orc",
   "orc_bazooka",
   "orc_berserker",
@@ -247,11 +247,11 @@
   "spike_wheel",
   "tin_can"
  ],
- "raiders (army)": [
+ "raiders (faction)": [
   "wasteland_bus",
   "prophet"
  ],
- "kobolds (army)": [
+ "kobolds (faction)": [
   "kobold_bazooka",
   "kobold_crossbow",
   "kobold_miner",
@@ -259,7 +259,7 @@
   "kobold_spear",
   "kobold_pike"
  ],
- "skeletons (army)": [
+ "skeletons (faction)": [
   "skeleton",
   "skeleton_blunderbuss",
   "death_knight"
