@@ -1194,14 +1194,195 @@ def dead_blade(sc, g, h, b, L=8.2):
     return g + h * L - b * 0.02 * L * L
 
 
+def drowned(dk, tint="#5b8786", amt=0.58):
+    """A dead skin pulled to the cold blue-green of the drowned, keeping roughly its lightness (and so its
+    ethnicity), a little darker and greyer."""
+    c, t = _rgb(dk), _rgb(tint)
+    return _hex((c * (1 - amt) + t * (c.mean() / t.mean()) * amt) * 0.92)
+
+
+RAG_GRIME, RAG_MUD, RAG_MOULD = "#26221d", "#3d362c", "#77766a"
+
+
+def rag_cloak(sc, f, seed):
+    """ea.short_cloak rotted to rags: ragged tears run up from the hem, holes eaten through the back, tongues and
+    two long strips hanging loose below, all at least 0.6 mm thick, stained dark with grave-dirt and mould toward
+    the hem. Cuts only where the cloth stands clear of the body behind it."""
+    from sdf import eval_list
+    ea.short_cloak(sc, f)
+    C = ea.E["NIGHT"]
+    rng = np.random.default_rng(seed + 50)
+    top, bot = f.t(0, 0.45, 23.8), f.t(0, 1.4, 16.0)
+    zb, zt = bot[2], top[2]
+    bk = rot(f, (0, 1, 0))
+    bk = unit(bk - Z * bk[2])
+    sd = unit(np.cross(Z, bk))
+
+    def ctr(z):
+        tz = (z - zb) / (zt - zb)
+        return np.array([bot[0] + (top[0] - bot[0]) * tz, bot[1] + (top[1] - bot[1]) * tz, z])
+
+    def on(th, z):  # the cloak's outer face at angle th round the back, height z, and the outward direction
+        d = bk * np.cos(th) + sd * np.sin(th)
+        c = ctr(z)
+        q = sc.surface(c + d * 7, -d, reach=7)
+        if q is None or not 2.3 < np.linalg.norm((q - c)[:2]) < 5.8:
+            return None, d
+        return q, d
+
+    def clear(q, d):  # air between the cloth's inner face and whatever is behind it, looking in along -d
+        ts = np.arange(0, 3, 0.03)
+        v = eval_list(sc.table, (q[None] - d[None] * ts[:, None]).astype(np.float32))
+        out = np.nonzero(v > 0)[0]
+        if not len(out):
+            return 0.0
+        back = np.nonzero(v[out[0]:] < 0)[0]
+        return 3.0 if not len(back) else ts[out[0] + back[0]] - ts[out[0]]
+
+    def cut(c, n, a, ra, rw, rn=0.55):  # a ragged cutter through the cloth: long along a, flat across n
+        w = unit(np.cross(n, a))
+        sc.ellipsoid(c, (rw, ra, rn), None, axes=(w, a), op="s", k=0.06, noise=(0.07, 7, 0))
+
+    with sc.tag("short_cloak"):
+        # tears: ragged V-rents run up from the hem, each two or three overlapping cuts
+        tears = []
+        for th in np.linspace(-1.35, 1.35, 7) + rng.uniform(-0.06, 0.06, 7):  # ~1.9 mm apart, so >=0.8 mm left
+            ln = rng.uniform(2.4, 4.8)
+            q0, d = on(th, zb + 0.15)
+            q1, _ = on(th, zb + ln)
+            if q0 is None or q1 is None or min(clear(q0, d), clear(q1, d)) < 0.45:
+                continue
+            a = unit(q1 - q0)
+            for j in range(3):
+                t = rng.uniform(0.25, 0.75)
+                c = q0 + (q1 - q0) * (0.5 * j * 0.45) - d * 0.27 + unit(np.cross(d, a)) * rng.uniform(-0.12, 0.12)
+                cut(c, d, unit(a + unit(np.cross(d, a)) * rng.uniform(-0.3, 0.3)), ln * (1 - 0.3 * j) * 0.6,
+                    rng.uniform(0.3, 0.45) * (1 - 0.25 * j) + 0.1 * t)
+            if rng.uniform() < 0.6:  # a rent branching off the tear
+                b = unit(a + unit(np.cross(d, a)) * rng.choice((-1, 1)) * 0.9)
+                cut(q0 + (q1 - q0) * 0.45 - d * 0.27 + b * 0.35, d, b, min(ln * 0.2, 0.7), 0.18)
+            tears.append(th)
+        # the hem between the tears frayed into nicks and shreds
+        for th in np.arange(-1.4, 1.4, 0.3) + rng.uniform(-0.04, 0.04, 10):  # >= 0.8 mm of cloth between nicks
+            q0, d = on(th, zb + 0.1)
+            if q0 is not None and clear(q0, d) >= 0.45 and min([9] + [abs(th - t_) for t_ in tears]) > 0.18:
+                cut(q0 - d * 0.27, d, unit(Z + unit(np.cross(Z, d)) * rng.uniform(-0.4, 0.4)), rng.uniform(0.35, 0.9),
+                    rng.uniform(0.12, 0.16))
+        # holes eaten through the body of the cloth
+        n_holes = 0
+        for i in range(24):
+            if n_holes >= 9:
+                break
+            th, z = rng.uniform(-1.1, 1.1), rng.uniform(zb + 1.6, zb + 6.0)
+            q, d = on(th, z)
+            if q is None or clear(q, d) < 0.45:
+                continue
+            a = unit(Z + d * 0.1 + unit(np.cross(Z, d)) * rng.uniform(-0.6, 0.6))
+            r = rng.uniform(0.32, 0.6)
+            cut(q - d * 0.27, d, a, r * rng.uniform(1.0, 1.5), r)
+            cut(q - d * 0.27 + a * r * 0.9 + unit(np.cross(d, a)) * r * 0.3, d, a, r * 0.6, r * 0.45)
+            n_holes += 1
+        # tongues of cloth between the tears, and two long strips trailing to the knees
+        print(f"  cloak: {len(tears)} tears, {n_holes} holes")
+        gaps, rags = sorted(tears), []
+        mids = [(p + q_) / 2 for p, q_ in zip(gaps, gaps[1:])] + [-1.3, 1.3]
+        for i, th in enumerate(mids):
+            long_ = i in (1, len(mids) - 3)
+            q0, d = on(th, zb + 0.9)
+            q1, _ = on(th, zb + 0.2)
+            if q0 is None or q1 is None:
+                continue
+            down = unit(q1 - q0)
+            ln = rng.uniform(4.2, 5.6) if long_ else rng.uniform(1.2, 2.6)
+            w = rng.uniform(0.42, 0.55) if long_ else rng.uniform(0.38, 0.6)
+            p = q0 - d * 0.27
+            dd = down
+            for k_ in range(3):  # three segments, each narrower and swinging a little
+                seg = ln / 3 + 0.25
+                dd = unit(dd - Z * 0.5 + unit(np.cross(Z, d)) * rng.uniform(-0.18, 0.18) + d * rng.uniform(-0.05, 0.1))
+                c = p + dd * seg / 2
+                ax_ = unit(np.cross(d, dd))
+                sc.box(c, (w * (1 - 0.22 * k_), seg / 2 + 0.12, 0.3), 0.12, C,
+                       axes=(ax_, dd), k=0.12, noise=(0.05, 6, 1), sharp=0.9)
+                rags.append((c, ax_, dd, unit(np.cross(ax_, dd)), w * (1 - 0.22 * k_), seg / 2, k_))
+                p = p + dd * (seg - 0.25)
+    # grave-dirt and mould soaked up the cloth from the hem, the hanging rags darkest
+    with sc.detail(0.07):
+        for c, u, v, n, hw, hl, k_ in rags:
+            for a_ in np.arange(-hw, hw + 1e-6, 0.12):
+                for b_ in np.arange(-hl, hl + 1e-6, 0.12):
+                    for nn in (n, -n):
+                        q = sc.surface(c + u * a_ + v * b_ + nn * 1.0, -nn, reach=1.4)
+                        if q is not None and (k_ > 0 or b_ > -hl * 0.2 or rng.uniform() < 0.6):
+                            sc.point(q, RAG_GRIME if rng.uniform() < 0.6 + 0.15 * k_ else RAG_MUD, mat="matte")
+        for th in np.arange(-1.5, 1.5, 0.07):
+            for z in np.arange(zb - 0.2, zb + 2.6, 0.12):
+                q, d = on(th, z)
+                if q is None:
+                    continue
+                h_ = z - zb + rng.uniform(-0.5, 0.5)
+                if h_ < 0.4:
+                    sc.point(q, RAG_GRIME if rng.uniform() < 0.7 else RAG_MUD, mat="matte")
+                elif h_ < 1.6 and rng.uniform() < 0.55:
+                    sc.point(q, RAG_MUD, mat="matte")
+    for i in range(7):
+        q, d = on(rng.uniform(-1.1, 1.1), rng.uniform(zb + 0.6, zb + 4.0))
+        if q is not None:
+            _disc(sc, q, d, rng.uniform(0.22, 0.4), RAG_MOULD if i % 2 else RAG_GRIME, seed + 60 + i, near=q, lim=0.5)
+
+
+class _Lid:
+    """A stand-in head for ea.helm, so the sallet can be drawn round a frame lying on the ground."""
+    def __init__(self, c, x, y, z):
+        self.c, self.ax = np.asarray(c, float), (unit(x), unit(y), unit(z))
+        self.J = {"head": self.c}
+
+    def hp(self, x, y, z):
+        return self.c + self.ax[0] * x + self.ax[1] * y + self.ax[2] * z
+
+    def head(self):
+        pass
+
+    def brows(self, *a, **k):
+        pass
+
+
+def fallen_helm(sc, at, crown, side_tilt=0.45, sink=0.22, seed=0):
+    """The sallet knocked off and lying in the dirt: tipped on its side, the crown dipping (crown: the
+    horizontal way it points), the open face turned up, sunk a little into a heap of earth."""
+    crown = unit(np.array([crown[0], crown[1], 0.0]))
+    zc = unit(crown * np.cos(0.35) - Z * np.sin(0.35))       # the crown dipping into the dirt
+    s = unit(np.cross(Z, crown))
+    xh = -Z * np.cos(side_tilt) + s * np.sin(side_tilt)        # lying on its side, rolled a little back up
+    xh = unit(xh - zc * np.dot(xh, zc))
+    yh = unit(np.cross(zc, xh))
+    at = np.asarray(at, float)
+    g = sc.surface(np.array([at[0], at[1], 8.0]), -Z, reach=7)
+    gz = g[2] if g is not None else 3.0
+    with sc.part("base"):
+        c = np.array([at[0], at[1], gz])
+        H = _Lid(c, xh, yh, zc)
+        low = min([H.hp(0, 0.18, 0.45)[2] - 1.85] + [H.hp(0, y, z)[2] for y, z in ((2.6, -1.65), (3.6, -0.35),
+                                                                                    (2.1, 2.4), (-1.3, 1.8))])
+        c = c + Z * (gz - low - sink)
+        H = _Lid(c, xh, yh, zc)
+        ea.helm(sc, H, seed)
+        sc.ellipsoid(H.hp(0, 0.18, 0.45), (1.42, 1.66, 1.53), None, op="s", k=0.08,  # world-aligned, as helm's
+                     clip=(-zc, H.hp(0, 0, -0.75)), clipk=0.05)  # hollow it: the helm is empty
+    print(f"  fallen helm at {c.round(2)}, face {(-yh).round(2)}, open {(-zc).round(2)}")
+    return [np.array([*(c + crown * a + s * b)[:2], gz]) for a, b in ((1.8, 0.5), (-1.7, -0.6), (0.3, 2.1),
+                                                                         (0.5, -2.0))]  # where earth heaps round it
+
+
 def elf_risen(sc):
     """A dead elf of the host, hunched and twisted: bent over sagging knees, one foot set across in front of the
-    other on a scissored step, the torso wrenched round on the hips and the head hanging forward under the sallet,
-    cranked round and over onto a shoulder. The right arm hangs stiff out from the side with the moon-blade dangling
-    point-down from a loose fist; the left hangs forward. The tabard torn and stained, the short cloak in rags, a
-    cut across the throat."""
+    other on a scissored step, the torso wrenched round on the hips and the bare head hanging forward, cranked
+    round and over onto a shoulder, the hair lank and rotted off the crown; the sallet has fallen and lies tipped on
+    its side in the dirt. The skin the cold blue-green of the drowned. The right arm hangs stiff out from the side
+    with the moon-blade dangling point-down from a loose fist; the left hangs forward. The tabard torn and stained,
+    the short cloak rotted to rags, a cut across the throat."""
     E = ea.E
-    dk = dead_tone(sc, "elf")
+    dk = drowned(dead_tone(sc, "elf"))
     drop = 1.3
     legs = stance(drop, 0.95, (((0.7, -2.6, 4.1), (-0.1, -1, 0.0), (0.2, -1, 0)),
                                ((1.8, 2.2, 4.1), (0.3, -1, 0.0), (0.3, -1, 0))))
@@ -1215,15 +1396,40 @@ def elf_risen(sc):
     mr.grip_on(f, R, g, h, rot(f, (0, -1, 0)), pole=(-0.6, 1, -0.3))
     place_hand(f, L, f.J["shoulderL"] + rot(f, (0.3, -2.0, -6.5)), rot(f, (0, -0.3, -1)), rot(f, (-1, 0, 0)),
                "relaxed", pole=(1, 0.4, 0.0))
-    ea.finish(sc, f, 109, head="helm", cloak_="short")
-    tip = dead_blade(sc, f.J["gripR"], h, rot(f, (0, -1, 0.3)))
-    print(f"  elf blade tip z {tip[2]:.2f}")
-    dead_face(sc, f, dk, GLOW["elf"], gape=0.6, seed=109, zmax=0.25)
-    hp, hc = f.hp, f.J["head"]
+    ea.finish(sc, f, 109, head=None, cloak_=False)
+    rag_cloak(sc, f, 109)
     fw = rot(f, (0, -1, 0))
     nk = f.J["neck"]
     wound(sc, nk + rot(f, (0, -0.4, 0.2)), unit(fw + Z * 0.4), rot(f, (1, 0, 0)), dk, length=1.0, w=0.14, seed=109,
-          stain=0.6, drip=1.2)
+          stain=0.6, drip=1.2)  # before the hair, so its stain stays on the throat
+    hp, hc = f.hp, f.J["head"]
+    f.head()
+    hair = "#2e2b27"  # the black hair gone lank and dull
+    f.brows(hair, 0.5)
+    f.hair("short", hair)
+    with sc.detail(0.1):
+        for i, (x, y) in enumerate(((-1.1, 1.0), (-0.45, 1.5), (0.35, 1.55), (0.95, 1.2), (1.25, 0.8))):
+            a = hp(x, y, -0.25)
+            ln = 2.2 + 0.6 * (i % 3)
+            o = unit(hp(x, y, 0) - hc)
+            sc.chain([a, a + o * 0.25 - Z * ln * 0.5, a + o * 0.3 - Z * ln], [0.4, 0.33, 0.3], hair, k=0.2,
+                     noise=(0.05, 9, 1), sharp=0.97)  # lank locks hanging straight down
+        D = decay(dk)
+        for (cx, cy, cz), s_ in (((0.35, 0.3, 1.6), 0.55), ((-0.8, 0.2, 1.2), 0.32), ((0.7, 1.1, 0.9), 0.28)):
+            for x in np.arange(-s_, s_ + 1e-6, 0.07):  # patches rotted bare on the scalp
+                for y in np.arange(-s_, s_ + 1e-6, 0.07):
+                    rr = np.hypot(x / s_, y / (s_ * 0.85)) * (1 + 0.25 * np.sin(5 * np.arctan2(y, x) + cz))
+                    if rr < 1:
+                        dd = unit(hp(cx + x, cy + y, cz) - hc)
+                        q = sc.surface(hc + dd * 3, -dd, reach=3)
+                        if q is not None:
+                            sc.point(q, dk if rr < 0.7 else D["bruise"], mat="skin" if rr < 0.7 else "matte")
+    tip = dead_blade(sc, f.J["gripR"], h, rot(f, (0, -1, 0.3)))
+    print(f"  elf blade tip z {tip[2]:.2f}")
+    dead_face(sc, f, dk, GLOW["elf"], gape=0.6, seed=109, zmax=0.25)
+    with sc.part("base"):
+        for p in fallen_helm(sc, (5.9, -3.9), (0.35, 1.0), seed=109):  # earth heaped round the fallen sallet
+            sc.ellipsoid(p + Z * 0.02, (0.95, 0.75, 0.32), "#3e4630", k=0.3, noise=(0.05, 5, 0))
     for x in (-0.6, 0.5):  # the tabard hem in tatters
         q = sc.surface(f.t(x, -6, 9.4), -fw, reach=7)
         if q is not None:

@@ -30,17 +30,18 @@ greens = figure & hue(70, 175, smin=0.12) & ~mats("glow", "skin", "clear") & ~ey
 cloaks = tag("cape", "short_cloak", "draped_cloak", "mantle", "hood", "banner_cloth")
 ribbon = tag("ribbon") & hexes(IVORY, IVORY_DK)
 emblem = tag("crescent")
+dropped = tag("fallen_helm")  # elf_risen's sallet lying on the base: painted as plate, never as ground
 # the silver plate (satin or metal, cool and pale-mid grey), never the hair, the ivory or the stag
-silver = (figure & mats("satin", "metal") & sat(0, 0.16) & lum(0.45, 0.84) & ~hue(20, 60, smin=0.08)
+silver = ((figure | dropped) & mats("satin", "metal") & sat(0, 0.16) & lum(0.45, 0.84) & ~hue(20, 60, smin=0.08)
           & ~hair & ~tag("horse", "antlers"))
-golds = figure & hue(28, 58, smin=0.4) & lum(0.45, 1) & mats("metal", "satin") & ~hair & ~skin
+golds = (figure | dropped) & hue(28, 58, smin=0.4) & lum(0.45, 1) & mats("metal", "satin") & ~hair & ~skin
 woods = figure & hue(12, 50, smin=0.3) & ~mats("skin", "glow", "metal") & ~hair & ~skin & lum(0.3, 0.8)
 leathers = figure & (mats("leather") | (hue(10, 60, smin=0.15) & lum(0, 0.3))) & ~skin & ~hair & ~mats("glow")
 weapons = tag("blade", "sword", "rifle", "repeater", "gun", "bow", "axe", "spear", "lance", "launcher", "pistol")
 vehicle = tag("elf_*_b")
 hull = vehicle & hexes(IVORY, IVORY_DK)  # the ivory hulls; the silver is running gear, the green the fenders
-ground = base & ~hexes(RIM) & ~mats("glow")
-leaves = base & hue(20, 175, smin=0.12)
+ground = base & ~hexes(RIM) & ~mats("glow") & ~dropped
+leaves = base & hue(20, 175, smin=0.12) & ~dropped
 
 SCHEMES = [
     # the Starwatch, the host that keeps the night roads: midnight-blue cloth, near-black cloaks hemmed in silver,
