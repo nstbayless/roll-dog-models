@@ -19,7 +19,7 @@ const PHONG = { // ambient, diffuse, specular, specular power
 const CLEAR_OPACITY = 0.35;
 
 // ---------------------------------------------------------------- state
-let index = null;           // {sections, imp, cats: [{name, models: [[name, label, mesh bytes, mesh hash, schemes]]}]}
+let index = null;           // {sections, cats: [{name, models: [[name, label, mesh bytes, mesh hash, schemes]], sections?: [[section, count]]}]}
 const where = new Map();    // model name -> [category index, model index]
 let scheme = +(sessionStorage.getItem('scheme') || 0); // 0 = original paint; carries over to the next models
 let route = null;
@@ -119,8 +119,8 @@ function showCategories() {
   }
   performance.mark('cats-shown');
   html += `<p class="hint">${total} models. In a model: drag to turn, pinch or scroll to zoom, two fingers or right-drag to pan;
-    the arrow buttons or Left/Right for the next model; c cycles colour schemes; v switches between the 3D mesh and pre-rendered
-    flat views (lighter, for slow phones); Esc goes back.</p>`;
+    the arrow buttons or Left/Right for the next model; c cycles colour schemes; v switches between the 3D mesh and impostor
+    views (flat pictures, lighter for slow phones); Esc goes back.</p>`;
   page.innerHTML = html;
   gridCleanup = watchThumbs(page);
 }
@@ -129,8 +129,21 @@ function showCategory(ci) {
   clearPage();
   const c = index.cats[ci];
   setCrumbs([['Categories', '#/'], [`${c.name} (${c.models.length})`, null]]);
-  page.innerHTML = `<div class="grid">${c.models.map((m) => card(c.name, m)).join('')}</div>`;
+  if (c.sections) { // a faction: its fodder, role and vehicle models (then any unsorted), each under a header
+    let i = 0, html = '';
+    for (const [s, n] of c.sections) {
+      html += `<h2>${esc(s)} <em>${n}</em></h2><div class="grid">${c.models.slice(i, i + n).map((m) => card(c.name, m)).join('')}</div>`;
+      i += n;
+    }
+    page.innerHTML = html;
+  } else page.innerHTML = `<div class="grid">${c.models.map((m) => card(c.name, m)).join('')}</div>`;
   gridCleanup = watchThumbs(page);
+}
+
+function sectionOf(c, mi) { // a faction model's section (the models run section by section)
+  let i = 0;
+  for (const [s, n] of c.sections) { i += n; if (mi < i) return s; }
+  return '';
 }
 
 function showSearch(q) {
@@ -153,25 +166,26 @@ function showSearch(q) {
 }
 
 // ---------------------------------------------------------------- view modes
-// '3d': the mesh, turned freely (OrbitControls). 'imp' (impostor): once the mesh is decoded, the page renders a
-// turntable of views of it into one atlas (with the 3D view's own shader and lights), keeps that in IndexedDB, frees
-// the mesh and swaps atlas frames while dragging: a weak phone then holds only the atlas, and a revisit downloads
-// and decodes nothing. In 3D mode a cached atlas is shown at once while the mesh loads.
+// '3d': the mesh. 'imp' (flat): the desktop viewer's impostor mode (viewer.py show_impostor / track_impostor, drawn
+// as tools/minis/impostors.py lays it out), its atlas rendered here from the mesh once it is decoded, kept in
+// IndexedDB, and the mesh then freed: a weak phone holds only the atlas, and a revisit downloads and decodes nothing.
+// In 3D mode a cached atlas is shown at once while the mesh loads. Both turn with the same orbit camera.
 const DEFAULT_MODE = '3d';
 let mode = localStorage.getItem('minis-mode') || DEFAULT_MODE;
 let noGL = false; // no WebGL 2: neither mode can render; the thumbnail is shown
-const modeBtn = $('#mode'), impEl = $('#imp'), impCtx = impEl.getContext('2d');
+const modeBtn = $('#mode'), thumbEl = $('#imp'), thumbCtx = thumbEl.getContext('2d');
 function setModeLabel() {
   modeBtn.innerHTML = mode === '3d' ? '<small>view</small>3D' : '<small>view</small>flat';
-  modeBtn.title = mode === '3d' ? 'Turning the 3D mesh: switch to baked views, lighter for slow phones (v)'
-    : 'Baked views: switch to the 3D mesh (v)';
+  modeBtn.title = mode === '3d' ? 'Showing the 3D mesh: switch to impostor views, lighter for slow phones (v)'
+    : 'Showing impostor views: switch to the 3D mesh (v)';
   modeBtn.disabled = noGL;
 }
 
 // ---------------------------------------------------------------- atlas cache (IndexedDB, LRU)
-// Keyed by model, mesh file hash (a rebuilt mesh misses), frame size and colour scheme. The LRU list lives in
-// localStorage (sizes + last use); the blobs in IndexedDB (which, unlike the Cache API, also works over plain http).
-const LRU_KEY = 'minis-atlas-lru', CACHE_CAP = 40e6;
+// Keyed by layout version, model, mesh file hash (a rebuilt mesh misses), cell size and colour scheme; a value is
+// {blob (WebP atlas), meta (impostors.py's view table)}. The LRU list lives in localStorage (sizes + last use); the
+// values in IndexedDB (which, unlike the Cache API, also works over plain http). Entries of older layouts are dropped.
+const LRU_KEY = 'minis-atlas-lru', CACHE_CAP = 40e6, CACHE_VER = 'imp3';
 let dbP = null;
 function db() {
   if (!dbP) {
@@ -202,34 +216,37 @@ function store(rw, fn) {
 async function cacheGet(key) {
   const L = lru();
   if (!L[key]) return null;
-  const blob = await store('readonly', (s) => s.get(key));
-  if (!blob) { delete L[key]; saveLru(L); return null; }
+  const v = await store('readonly', (s) => s.get(key));
+  if (!v || !v.blob) { delete L[key]; saveLru(L); return null; }
   L[key][1] = Date.now();
   saveLru(L);
-  return blob;
+  return v;
 }
-async function cachePut(key, blob) {
+async function cachePut(key, value) {
   const L = lru();
-  L[key] = [blob.size, Date.now()];
+  L[key] = [value.blob.size, Date.now()];
   let total = Object.values(L).reduce((a, v) => a + v[0], 0);
   const drop = [];
   for (const [k, v] of Object.entries(L).sort((a, b) => a[1][1] - b[1][1])) {
-    if (total <= CACHE_CAP || k === key) continue;
+    if (k === key) continue;
+    if (total <= CACHE_CAP && k.startsWith(CACHE_VER + '.')) continue;
     total -= v[0]; drop.push(k); delete L[k];
   }
-  const ok = await store('readwrite', (s) => { s.put(blob, key); drop.forEach((k) => s.delete(k)); return null; });
+  const ok = await store('readwrite', (s) => { s.put(value, key); drop.forEach((k) => s.delete(k)); return null; });
   if (ok) saveLru(L);
 }
 
 // ---------------------------------------------------------------- 3D: one renderer, made once
 let renderer = null, scene3, camera, controls, matOpaque, matClear;
-let cur = null;      // the shown model: {name, ci, mi, id, hash, S, key, mesh, atlas, baked, ...}
+let quads = null;    // the impostor's four textured quads: base top, base bottom, fading-out card, card
+let copyScene = null, copyMat = null, copyCam = null;
+let cur = null;      // the shown model: {name, ci, mi, id, hash, S, key, mesh, imp, ...}
 let loadId = 0, worker = null;
 let needRender = false, anim = null;
 const lowEnd = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4;
-// atlas frame size: 48 frames x 384^2 x 4 B = 28 MB decoded (desktop: shown at ~2x); phones 256 px, 12.6 MB
-const PX = lowEnd ? 256 : 384;
-const ang = { yaw: 0, elev: 0, zoom: 1 }; // the view direction (degrees) while not orbiting
+// impostors.py's layout: 16 x 3 cells of 256 px (its default; 4096 x 768 = 12.6 MB on the GPU, no CPU copy)
+const COLS = 16, ROWS = 3, PX = 256, FADE = 0.07;
+const YAW0 = Math.atan2(0.5, 1) * 180 / Math.PI, ELEV0 = Math.atan2(0.35, Math.hypot(0.5, 1)) * 180 / Math.PI;
 
 const VERT = `
 attribute vec3 col;
@@ -240,7 +257,7 @@ varying vec3 vN;
 varying vec3 vV;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vV = -mv.xyz;
+  vV = projectionMatrix[3][3] > 0.5 ? vec3(0.0, 0.0, 1.0) : -mv.xyz; // (orthographic: as VTK, a fixed view direction)
   vN = normalMatrix * normal;
   vCol = col;
   vP = props;
@@ -303,10 +320,49 @@ function makeMaterial(clear) {
   });
 }
 
+// the impostor's quads: unlit, textured with the premultiplied atlas (as viewer.py's lighting=False actors)
+const QUAD_VERT = `
+attribute vec2 tc;
+varying vec2 vT;
+void main() { vT = tc; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const QUAD_FRAG = `
+uniform sampler2D uTex;
+uniform float uOpacity;
+uniform float uCut;
+varying vec2 vT;
+void main() {
+  vec4 c = texture2D(uTex, vT);
+  if (c.a < uCut) discard;
+  gl_FragColor = c * uOpacity;
+}`;
+const COPY_VERT = `
+varying vec2 vT;
+void main() { vT = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const COPY_FRAG = `
+uniform sampler2D uSrc;
+varying vec2 vT;
+void main() { gl_FragColor = texture2D(uSrc, vT); }`;
+
 let glPromise = null;
-function initGL() { // once: the one WebGL 2 context, renderer, camera, controls and the two shared materials
+function initGL() { // once: the one WebGL 2 context, renderer, camera, controls and the shared materials
   if (!glPromise) glPromise = setupGL().catch((e) => { console.error(e); return false; });
   return glPromise;
+}
+
+function makeQuad(base) {
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(12), 3));
+  g.setAttribute('tc', new T.BufferAttribute(new Float32Array(8), 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const m = new T.ShaderMaterial({
+    vertexShader: QUAD_VERT, fragmentShader: QUAD_FRAG, side: T.DoubleSide, transparent: true,
+    premultipliedAlpha: true, depthWrite: base, // the base's planes hide the figure from below
+    uniforms: { uTex: { value: null }, uOpacity: { value: 1 }, uCut: { value: base ? 0.5 : 0.002 } },
+  });
+  const q = new T.Mesh(g, m);
+  q.frustumCulled = false;
+  q.visible = false;
+  return q;
 }
 
 async function setupGL() {
@@ -318,7 +374,7 @@ async function setupGL() {
   renderer = new T.WebGLRenderer({ canvas, context, ...attrs });
   renderer.outputColorSpace = T.LinearSRGBColorSpace; // the shader already works in sRGB, as VTK does
   renderer.setClearColor(0x000000, 0);
-  renderer.sortObjects = false; // one mesh; (sorting would need its CPU-side positions, which are freed)
+  renderer.sortObjects = false; // drawn in the order added (sorting would need CPU-side positions, which are freed)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowEnd ? 1.5 : 2));
   scene3 = new T.Scene();
   camera = new T.PerspectiveCamera(30, 1, 0.5, 2000);
@@ -330,7 +386,20 @@ async function setupGL() {
   controls.addEventListener('change', requestRender);
   matOpaque = makeMaterial(false);
   matClear = makeMaterial(true);
-  // compile both shaders once, up front, on a tiny dummy mesh (shared by every model afterwards)
+  quads = [makeQuad(true), makeQuad(true), makeQuad(false), makeQuad(false)];
+  quads.forEach((q) => scene3.add(q)); // (in this order: base, then the old card behind the new one)
+  copyMat = new T.ShaderMaterial({ vertexShader: COPY_VERT, fragmentShader: COPY_FRAG, blending: T.NoBlending,
+    depthTest: false, depthWrite: false, uniforms: { uSrc: { value: null } } });
+  const cg = new T.BufferGeometry();
+  cg.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+  cg.setIndex([0, 1, 2, 0, 2, 3]);
+  const cq = new T.Mesh(cg, copyMat);
+  cq.frustumCulled = false;
+  copyScene = new T.Scene();
+  copyScene.add(cq);
+  copyCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  window.__minis = { camera, controls, requestRender, cur: () => cur }; // (for tests: set exact camera angles)
+  // compile the mesh shaders once, up front, on a tiny dummy mesh (shared by every model afterwards)
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(new Float32Array(9), 3));
   g.setAttribute('normal', new T.BufferAttribute(new Float32Array(9), 3));
@@ -354,21 +423,17 @@ function ensureWorker() {
   }
 }
 
-// impostor frames are square views at the index's field of view; the 3D camera matches them: the largest centred
-// square of the view spans that field of view vertically
-function viewBox() {
-  const w = view.clientWidth, h = view.clientHeight;
-  return { w, h, s: Math.min(w, h) };
-}
-
 function resize() {
-  const { w, h, s } = viewBox();
+  const w = view.clientWidth, h = view.clientHeight, s = Math.min(w, h);
   if (!w || !h) return;
-  layoutImp();
-  if (!renderer || !cur || !cur.mesh) return;
+  thumbEl.style.width = thumbEl.style.height = `${s}px`;
+  thumbEl.style.left = `${(w - s) / 2}px`;
+  thumbEl.style.top = `${(h - s) / 2}px`;
+  if (!renderer || !cur || !(cur.mesh || cur.imp)) return;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.fov = 2 * Math.atan(Math.tan(index.imp.fov * Math.PI / 360) * h / s) * 180 / Math.PI;
+  // the largest centred square spans 30 degrees vertically, whatever the window's shape
+  camera.fov = 2 * Math.atan(Math.tan(15 * Math.PI / 180) * h / s) * 180 / Math.PI;
   camera.updateProjectionMatrix();
   requestRender();
 }
@@ -383,173 +448,227 @@ function requestRender() {
 function frame() {
   needRender = false;
   if (anim && anim()) requestRender();
-  if (renderer && cur && cur.mesh && !view.hidden && !view.classList.contains('gl-off')) renderer.render(scene3, camera);
+  if (!renderer || !cur || view.hidden || !(cur.mesh || cur.imp)) return;
+  const shown = trackImpostor();
+  if (cur.mesh) cur.mesh.visible = !shown;
+  renderer.render(scene3, camera);
 }
 
-// ---------------------------------------------------------------- impostor display
-const orbiting = () => !!(cur && cur.mesh && mode === '3d' && !anim); // OrbitControls own the input
+// ---------------------------------------------------------------- impostor (tools/minis/impostors.py, viewer.py)
+const V3 = {
+  unit: (v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; },
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  add: (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k],
+};
 
-function impFrame() { // the frame nearest the current view direction: [column, row, index]
-  const I = index.imp, step = 360 / I.yaws;
-  const c = (((Math.round((ang.yaw - I.yaw0) / step)) % I.yaws) + I.yaws) % I.yaws;
-  let r = 0;
-  I.elevs.forEach((e, k) => { if (Math.abs(e - ang.elev) < Math.abs(I.elevs[r] - ang.elev)) r = k; });
-  return [c, r, r * I.yaws + c];
+function cellUV(row, col) { // impostors.cell_uv: (u0, v0, u1, v1), v bottom-up
+  return [col / COLS, 1 - (row + 1) / ROWS, (col + 1) / COLS, 1 - row / ROWS];
 }
 
-function layoutImp() {
-  if (!index) return;
-  const { w, h, s } = viewBox();
-  const px = Math.round(s * Math.min(window.devicePixelRatio || 1, 2));
-  impEl.style.width = impEl.style.height = `${s}px`;
-  impEl.style.left = `${(w - s) / 2}px`;
-  impEl.style.top = `${(h - s) / 2}px`;
-  if (impEl.width !== px) { impEl.width = impEl.height = px; }
-  drawView();
+function pick(meta, v) { // impostors.pick: side views below 22.5 degrees, 3/4 below 67.5, else the top view
+  const el = Math.asin(Math.max(-1, Math.min(1, v[2]))) * 180 / Math.PI;
+  const kind = el < 22.5 ? 'side' : el < 67.5 ? '34' : 'top';
+  let best = null, bd = -Infinity;
+  for (const w of meta.views) {
+    if (w.kind !== kind) continue;
+    const d = V3.dot(w.dir, v);
+    if (d > bd) { bd = d; best = w; }
+  }
+  return best;
 }
 
-// show the current direction: the atlas frame if there is one, else the mesh rendered from that frame's camera
-function drawView() {
-  if (!cur || view.hidden) return;
-  const I = index.imp, [c, r, f] = impFrame();
-  if (cur.thumb) { // no WebGL 2
-    impCtx.clearRect(0, 0, impEl.width, impEl.height);
-    impCtx.drawImage(cur.thumb, 0, 0, impEl.width, impEl.height);
-    view.classList.add('imp-on', 'gl-off');
-    return;
+function impostorQuad(meta, v, eye, w) { // impostors.impostor_quad: corners (ccw from bottom-left) of the card
+  const { unit, cross, dot, add } = V3;
+  const A = meta.anchor, S = meta.half;
+  let right, up, lift;
+  if (w.kind === 'side') { // upright: up is the zenith, turned about Z to face the camera
+    let h = [v[0], v[1], 0];
+    h = Math.hypot(h[0], h[1]) > 1e-6 ? unit(h) : w.dir;
+    right = unit(cross([-h[0], -h[1], -h[2]], [0, 0, 1])); up = [0, 0, 1];
+    lift = 0;
+  } else if (w.kind === '34') { // turned about Z to face the camera, tilted back by the elevation it was shot from
+    let h = [v[0], v[1], 0];
+    h = Math.hypot(h[0], h[1]) > 1e-6 ? unit(h) : unit([w.dir[0], w.dir[1], 0]);
+    const el = Math.asin(Math.max(-1, Math.min(1, w.dir[2])));
+    right = unit(cross([-h[0], -h[1], -h[2]], [0, 0, 1]));
+    up = unit([-h[0] * Math.sin(el), -h[1] * Math.sin(el), Math.cos(el)]);
+    lift = w.below * up[2] / Math.max(v[2], 0.2) + 0.3;
+  } else { // billboard facing the camera, keeping the rendered view's 'right' as close as possible
+    const r = w.right;
+    right = add(r, v, -dot(r, v));
+    right = Math.hypot(...right) > 1e-6 ? unit(right) : unit(cross(v, [0, 1, 0]));
+    up = unit(cross(v, right));
+    lift = w.below * up[2] / Math.max(v[2], 0.2) + 0.3;
   }
-  // a frame of the atlas if it has one (in 3D mode under the mesh while it rises), else the mesh from that camera
-  const fromAtlas = !!(cur.atlas && cur.baked[f]);
-  if (fromAtlas) {
-    const px = cur.atlasPx;
-    impCtx.clearRect(0, 0, impEl.width, impEl.height);
-    impCtx.imageSmoothingQuality = 'high';
-    impCtx.drawImage(cur.atlas, (f % I.cols) * px, Math.floor(f / I.cols) * px, px, px, 0, 0, impEl.width, impEl.height);
-    impEl.style.transform = ang.zoom !== 1 ? `scale(${ang.zoom})` : '';
-  }
-  if (cur.mesh && !orbiting()) { frameCamera(camera, cur.size, c, r, ang.zoom); if (controls) controls.target.copy(cur.target); }
-  view.classList.toggle('imp-on', fromAtlas);
-  view.classList.toggle('gl-off', fromAtlas && !anim);
-  if (cur.mesh) requestRender();
+  const dist = Math.hypot(eye[0] - A[0], eye[1] - A[1], eye[2] - A[2]);
+  const P = add(A, [eye[0] - A[0], eye[1] - A[1], eye[2] - A[2]], lift / dist);
+  const k = Math.max(dist - lift, 1e-3) / dist; // nearer the camera: shrink to look the same size
+  const [ar, au] = w.anchor_px;
+  const c = add(add(P, right, -ar * k), up, -au * k);
+  const s = S * k;
+  return [add(add(c, right, -s), up, -s), add(add(c, right, s), up, -s), add(add(c, right, s), up, s),
+    add(add(c, right, -s), up, s)];
 }
 
-function freeAtlas(me) {
-  if (!me) return;
-  if (me.atlas) {
-    if (me.atlas.close) me.atlas.close(); else me.atlas.width = me.atlas.height = 0; // ImageBitmap / canvas
-    me.atlas = null;
-  }
-  if (me.rt) { me.rt.dispose(); me.rt = null; }
-  me.baked = null;
-  if (me.thumb) me.thumb = null;
-  if (cur === me || !cur) {
-    view.classList.remove('imp-on', 'gl-off');
-    impCtx.clearRect(0, 0, impEl.width, impEl.height);
-    impEl.style.transform = '';
-  }
+function setQuad(q, corners, cell, offset) {
+  const p = q.geometry.attributes.position, t = q.geometry.attributes.tc;
+  corners.forEach((c, i) => p.setXYZ(i, c[0] + offset[0], c[1] + offset[1], c[2] + offset[2]));
+  const [u0, v0, u1, v1] = cellUV(cell.row, cell.col);
+  t.setXY(0, u0, v0); t.setXY(1, u1, v0); t.setXY(2, u1, v1); t.setXY(3, u0, v1);
+  p.needsUpdate = t.needsUpdate = true;
 }
 
-// dragging / pinching / wheel when not orbiting: the view direction snaps to the atlas frames
-const ptrs = new Map();
-let pinch0 = 0, zoom0 = 1;
-view.addEventListener('pointerdown', (e) => {
-  if (!cur || orbiting() || e.target.closest('#controls')) return;
-  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptrs.size === 2) {
-    const [a, b] = [...ptrs.values()];
-    pinch0 = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-    zoom0 = ang.zoom;
-  }
-});
-view.addEventListener('pointermove', (e) => {
-  const p = ptrs.get(e.pointerId);
-  if (!p || !cur || orbiting()) return;
-  if (ptrs.size === 1) {
-    ang.yaw -= (e.clientX - p.x) * 0.45;
-    const I = index.imp;
-    ang.elev = Math.min(I.elevs[I.elevs.length - 1], Math.max(I.elevs[0], ang.elev + (e.clientY - p.y) * 0.25));
-  }
-  p.x = e.clientX; p.y = e.clientY;
-  if (ptrs.size === 2) {
-    const [a, b] = [...ptrs.values()];
-    ang.zoom = Math.min(4, Math.max(0.5, zoom0 * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch0));
-  }
-  drawView();
-});
-const ptrUp = (e) => { ptrs.delete(e.pointerId); };
-view.addEventListener('pointerup', ptrUp);
-view.addEventListener('pointercancel', ptrUp);
-view.addEventListener('wheel', (e) => {
-  if (!cur || orbiting()) return;
-  e.preventDefault();
-  ang.zoom = Math.min(4, Math.max(0.5, ang.zoom * Math.exp(-e.deltaY * 0.0015)));
-  drawView();
-}, { passive: false });
+function baseQuads(meta) { // impostors.base_quads
+  const b = meta.base;
+  return b ? [b.top, b.bottom].map((p) => {
+    const { add } = V3, c = p.center, r = p.right, u = p.up, S = b.half;
+    return [p, [add(add(c, r, -S), u, -S), add(add(c, r, S), u, -S), add(add(c, r, S), u, S), add(add(c, r, -S), u, S)]];
+  }) : [];
+}
+
+const cellOf = (w) => w.row * COLS + w.col;
+
+// viewer.py track_impostor, before every render: turn the card to the camera, pick its atlas view; a yaw step
+// switches at once, a new elevation row cross-fades over FADE with the old card just behind the new one; the figure
+// is drawn over the base when the camera is above the base top (layer_figure). Returns whether the impostor is shown.
+function trackImpostor() {
+  const im = cur.imp;
+  const hide = () => { quads.forEach((q) => { q.visible = false; }); return false; };
+  if (!im || (mode === '3d' && cur.mesh)) return hide();
+  const meta = im.meta;
+  const e = camera.position, t = controls.target;
+  const v = V3.unit([e.x - t.x, e.y - t.y, e.z - t.z]);
+  const eye = [e.x, e.y, e.z];
+  const w = pick(meta, v);
+  const bq = baseQuads(meta);
+  if (!im.done[cellOf(w)] || bq.some(([p]) => !im.done[cellOf(p)])) return hide(); // (still baking that view)
+  const now = performance.now() / 1000;
+  if (!im.view) { im.view = w; im.t0 = now - FADE; }
+  if (w.row !== im.view.row) { im.old = im.view; im.view = w; im.t0 = now; }
+  else if (w.col !== im.view.col) { im.old = null; im.view = w; im.t0 = now - FADE; }
+  const a = Math.min(1, (now - im.t0) / FADE);
+  [0, 1].forEach((i) => {
+    quads[i].visible = !!bq[i];
+    if (bq[i]) { setQuad(quads[i], bq[i][1], bq[i][0], [0, 0, 0]); quads[i].material.uniforms.uTex.value = im.tex; }
+  });
+  const onTop = eye[2] > meta.anchor[2] && !!meta.base;
+  const [qOld, qNew] = [quads[2], quads[3]];
+  setQuad(qNew, impostorQuad(meta, v, eye, w), w, [0, 0, 0]);
+  qNew.material.uniforms.uTex.value = im.tex;
+  qNew.material.uniforms.uOpacity.value = a;
+  qNew.visible = true;
+  const fading = im.old && a < 1 && im.done[cellOf(im.old)];
+  qOld.visible = !!fading;
+  if (fading) {
+    setQuad(qOld, impostorQuad(meta, v, eye, im.old), im.old, [-v[0] * 0.02, -v[1] * 0.02, -v[2] * 0.02]);
+    qOld.material.uniforms.uTex.value = im.tex;
+    qOld.material.uniforms.uOpacity.value = 1 - a;
+    requestRender();
+  } else im.old = null;
+  for (const q of [qOld, qNew]) q.material.depthTest = !onTop;
+  return true;
+}
+
+function freeImp(me) {
+  if (!me || !me.imp) return;
+  if (me.imp.rt) me.imp.rt.dispose(); else if (me.imp.tex) me.imp.tex.dispose();
+  me.imp = null;
+  if (quads) quads.forEach((q) => { q.visible = false; q.material.uniforms.uTex.value = null; });
+}
 
 // ---------------------------------------------------------------- baking: the atlas, rendered by the page
-// A few frames per animation frame (each task stays well under 50 ms), the shown direction first; frames are used
-// as soon as they are drawn. Pixels come back by an async read where three.js has it (WebGL 2 fences), so the page
-// does not wait on the GPU.
+// impostors.make() in the browser: each view orthographic, centred on C with half-extent S (the base's on its own
+// centre and half-extent), the figure without its base and the base without its figure, drawn with the 3D view's
+// shader and lights at 4x MSAA, copied into its atlas cell on the GPU. A few views per animation frame (each task
+// well under 50 ms), the base and the view nearest the camera first; each is used as soon as it is drawn. At the end
+// the atlas is read back once (async) and encoded to WebP in the worker for the cache.
 async function bake(me) {
-  const I = index.imp, px = PX, n = I.yaws * I.elevs.length;
-  const atlas = document.createElement('canvas');
-  atlas.width = I.cols * px;
-  atlas.height = Math.ceil(n / I.cols) * px;
-  const ctx = atlas.getContext('2d');
-  me.atlas = atlas; me.atlasPx = px; me.baked = new Uint8Array(n);
-  me.rt = new T.WebGLRenderTarget(px, px, { samples: 4 });
-  const cam = new T.PerspectiveCamera(I.fov, 1, 1, 1000);
-  cam.up.set(0, 0, 1);
-  const buf = new Uint8Array(px * px * 4), img = ctx.createImageData(px, px), out = img.data, row = px * 4;
-  const [c0, r0] = impFrame();
-  const order = [];
-  for (let d = 0; d <= I.yaws / 2; d++) {
-    for (const r of [r0, ...I.elevs.keys()]) {
-      for (const c of d ? [c0 + d, c0 - d] : [c0]) {
-        const f = r * I.yaws + ((c % I.yaws) + I.yaws) % I.yaws;
-        if (!order.includes(f)) order.push(f);
-      }
-    }
-  }
+  const meta = me.meta, W = COLS * PX, H = ROWS * PX, nb3 = me.nb * 3;
+  const rt = new T.WebGLRenderTarget(W, H, { depthBuffer: false });
+  const shot = new T.WebGLRenderTarget(PX, PX, { samples: 4 });
+  me.imp = { meta, tex: rt.texture, rt, done: new Uint8Array(COLS * ROWS), view: null, old: null, t0: 0 };
+  renderer.setRenderTarget(rt);
+  renderer.clear();
+  renderer.setRenderTarget(null);
+  const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+  const e = camera.position, t = controls.target;
+  const v0 = V3.unit([e.x - t.x, e.y - t.y, e.z - t.z]);
+  const jobs = baseQuads(meta).map(([p]) => ({ cell: p, c: meta.base.shot, v: p.facing, up: p.up, S: meta.base.half,
+    range: [0, nb3] }));
+  meta.views.slice().sort((a, b) => V3.dot(b.dir, v0) - V3.dot(a.dir, v0)).forEach((w) => jobs.push({
+    cell: w, c: meta.center, v: w.dir, up: w.up, S: meta.half, range: [nb3, Infinity] }));
   const asyncRead = !!renderer.readRenderTargetPixelsAsync;
-  let done = 0, tSlice = performance.now();
+  let n = 0, tSlice = performance.now();
   performance.mark('bake-start');
-  for (const f of order) {
-    if (cur !== me || !me.mesh) return false;
-    frameCamera(cam, me.size, f % I.yaws, Math.floor(f / I.yaws), 1);
-    me.mesh.geometry.setDrawRange(0, Infinity);
-    renderer.setRenderTarget(me.rt);
+  for (const j of jobs) {
+    if (cur !== me || !me.mesh) { shot.dispose(); return false; }
+    const D = j.S * 6 + 50;
+    cam.left = cam.bottom = -j.S; cam.right = cam.top = j.S;
+    cam.near = D - 1.5 * j.S; cam.far = D + 1.5 * j.S;
+    cam.position.set(j.c[0] + j.v[0] * D, j.c[1] + j.v[1] * D, j.c[2] + j.v[2] * D);
+    cam.up.set(j.up[0], j.up[1], j.up[2]);
+    cam.lookAt(j.c[0], j.c[1], j.c[2]);
+    cam.updateProjectionMatrix();
+    const geo = me.mesh.geometry, vis = quads.map((q) => q.visible), mv = me.mesh.visible;
+    quads.forEach((q) => { q.visible = false; });
+    me.mesh.visible = true;
+    geo.setDrawRange(j.range[0], j.range[1] - j.range[0]);
+    renderer.setRenderTarget(shot);
     renderer.clear();
     renderer.render(scene3, cam);
+    rt.viewport.set(j.cell.col * PX, (ROWS - 1 - j.cell.row) * PX, PX, PX);
+    copyMat.uniforms.uSrc.value = shot.texture;
+    renderer.setRenderTarget(rt);
+    renderer.autoClear = false;
+    renderer.render(copyScene, copyCam);
+    renderer.autoClear = true;
     renderer.setRenderTarget(null);
-    if (asyncRead) await renderer.readRenderTargetPixelsAsync(me.rt, 0, 0, px, px, buf);
-    else renderer.readRenderTargetPixels(me.rt, 0, 0, px, px, buf);
-    if (cur !== me) return false;
-    for (let y = 0; y < px; y++) out.set(buf.subarray((px - 1 - y) * row, (px - y) * row), y * row); // GL is bottom-up
-    for (let i = 3; i < out.length; i += 4) { // edges / clear parts come back premultiplied
-      const a = out[i];
-      if (a && a < 255) { const k = 255 / a; out[i - 3] *= k; out[i - 2] *= k; out[i - 1] *= k; }
-    }
-    ctx.putImageData(img, (f % I.cols) * px, Math.floor(f / I.cols) * px);
-    me.baked[f] = 1;
-    done++;
-    setBar(vbar, done / n);
-    loadTxt.textContent = `Baking views ${done} / ${n}`;
-    if (impFrame()[2] === f) drawView();
+    geo.setDrawRange(0, Infinity);
+    quads.forEach((q, i) => { q.visible = vis[i]; });
+    me.mesh.visible = mv;
+    me.imp.done[cellOf(j.cell)] = 1;
+    n++;
+    setBar(vbar, n / jobs.length);
+    loadTxt.textContent = `Baking views ${n} / ${jobs.length}`;
+    requestRender();
     if (performance.now() - tSlice > 12) { await new Promise(requestAnimationFrame); tSlice = performance.now(); }
   }
-  me.rt.dispose(); me.rt = null;
+  shot.dispose();
+  rt.viewport.set(0, 0, W, H);
+  copyMat.uniforms.uSrc.value = null;
   performance.mark('bake-done');
-  const key = me.key;
-  if (typeof OffscreenCanvas !== 'undefined') { // encode in the worker (toBlob here took ~60 ms on a slow phone)
-    createImageBitmap(atlas).then((bmp) => worker.postMessage({ type: 'encode', key, bmp }, [bmp]), () => {});
-  } else atlas.toBlob((b) => { if (b) cachePut(key, b); }, 'image/webp', 0.9);
+  if (typeof OffscreenCanvas !== 'undefined') { // cache it: read back once, encoded in the worker
+    const buf = new Uint8Array(W * H * 4), key = me.key;
+    const read = asyncRead ? renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H, buf)
+      : Promise.resolve(renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf));
+    read.then(() => worker.postMessage({ type: 'encode', key, w: W, h: H, buf: buf.buffer, meta }, [buf.buffer]),
+      () => {});
+  }
+  return true;
+}
+
+async function showCached(me, v) { // a cached atlas: straight onto the GPU
+  let bm = null;
+  try { bm = await createImageBitmap(v.blob, { premultiplyAlpha: 'premultiply' }); } catch (e) { return false; }
+  const ok = await initGL();
+  if (!ok || cur !== me || me.imp || (mode === '3d' && me.mesh)) { bm.close(); return false; }
+  const tex = new T.Texture(bm);
+  tex.flipY = false; // stored in GL's row order
+  tex.generateMipmaps = false;
+  tex.minFilter = T.LinearFilter;
+  tex.needsUpdate = true;
+  tex.onUpdate = () => bm.close(); // uploaded: only the GPU copy remains
+  me.imp = { meta: v.meta, tex, rt: null, done: new Uint8Array(COLS * ROWS).fill(1), view: null, old: null, t0: 0 };
+  if (!me.mesh) { resize(); frameCamera(v.meta.size); controls.enabled = true; canvas.classList.add('live'); }
+  performance.mark('atlas-cached');
+  requestRender();
   return true;
 }
 
 // ---------------------------------------------------------------- model lifecycle
 const meshUrl2 = (m) => `m/${m}.bin`;
-const atlasKey = (name, hash, k) => `${name}.${hash}.${PX}.${k}`;
+const atlasKey = (name, hash, k) => `${CACHE_VER}.${name}.${hash}.${PX}.${k}`;
 
 function freeMesh(me) {
   if (me && me.mesh) {
@@ -559,16 +678,19 @@ function freeMesh(me) {
   }
   if (me) me.pending = null;
   anim = null;
-  canvas.classList.remove('live');
-  if (controls) controls.enabled = false;
   if (matOpaque) matOpaque.uniforms.uFade.value = 1;
-  if (renderer) { renderer.renderLists.dispose(); renderer.clear(); } // (or the last frame stays on the canvas)
+  if (renderer) renderer.renderLists.dispose();
 }
 
 function freeModel() {
   if (!cur) return;
   freeMesh(cur);
-  freeAtlas(cur);
+  freeImp(cur);
+  cur.thumb = null;
+  canvas.classList.remove('live');
+  if (controls) controls.enabled = false;
+  if (renderer) renderer.clear(); // (or the last frame stays on the canvas)
+  view.classList.remove('thumb-on');
 }
 
 function cancelLoad() {
@@ -582,7 +704,8 @@ function setProgress(got, tot) {
 
 function openModel(ci, mi, force) {
   const c = index.cats[ci], [name, label, meshBytes, hash, S] = c.models[mi];
-  setCrumbs([['Categories', '#/'], [c.name, catHref(c.name)], [name, null]]);
+  setCrumbs([['Categories', '#/'], [c.name, catHref(c.name)], ...(c.sections ? [[sectionOf(c, mi), null]] : []),
+    [name, null]]);
   document.title = `${label} - Minis`;
   vname.textContent = label;
   vsub.textContent = `${name}  ·  ${mi + 1}/${c.models.length}`;
@@ -592,11 +715,9 @@ function openModel(ci, mi, force) {
   ensureWorker();
   cancelLoad();
   freeModel();
-  const I = index.imp;
-  ang.yaw = I.yaw0; ang.elev = I.elevs[0]; ang.zoom = 1;
   const id = ++loadId, k = Math.min(scheme, S - 1);
   const me = cur = { name, ci, mi, id, hash, S, k, bytes: meshBytes, key: atlasKey(name, hash, k), mesh: null,
-    pending: null, atlas: null, baked: null, rt: null, meshAsked: false, revealed: false };
+    pending: null, imp: null, meta: null, nb: 0, meshAsked: false, thumb: null };
   msgEl.hidden = true;
   loadingEl.hidden = false;
   loadingEl.classList.remove('corner');
@@ -609,15 +730,9 @@ function openModel(ci, mi, force) {
     worker.postMessage({ type: 'mesh', id, url: meshUrl2(name), size: meshBytes, k, mats: PHONG });
   };
   if (mode === '3d') askMesh(); // (in impostor mode only if there is no cached atlas)
-  cacheGet(me.key).then(async (blob) => {
+  cacheGet(me.key).then(async (v) => {
     if (cur !== me) return;
-    if (!blob) { askMesh(); return; }
-    let bm = null;
-    try { bm = await createImageBitmap(blob); } catch (e) { askMesh(); return; }
-    if (cur !== me || me.revealed || me.atlas) { bm.close(); return; }
-    me.atlas = bm; me.atlasPx = bm.width / I.cols; me.baked = new Uint8Array(I.yaws * I.elevs.length).fill(1);
-    performance.mark('atlas-cached');
-    drawView();
+    if (!v || !(await showCached(me, v))) { askMesh(); return; }
     if (mode === 'imp') { loadingEl.hidden = true; setBar(vbar, 1); preloadNext(); } else loadingEl.classList.add('corner');
   });
   initGL().then((ok) => { // (the download runs meanwhile)
@@ -627,7 +742,13 @@ function openModel(ci, mi, force) {
       worker.postMessage({ type: 'abort', id });
       setModeLabel();
       const im = new Image();
-      im.onload = () => { if (cur === me) { me.thumb = im; drawView(); } };
+      im.onload = () => {
+        if (cur !== me) return;
+        me.thumb = im;
+        thumbEl.width = thumbEl.height = Math.round(thumbEl.clientWidth * (window.devicePixelRatio || 1)) || 512;
+        thumbCtx.drawImage(im, 0, 0, thumbEl.width, thumbEl.height);
+        view.classList.add('thumb-on');
+      };
       im.src = `t/${name}.webp`;
       loadingEl.hidden = true;
       msgEl.hidden = false;
@@ -645,7 +766,7 @@ function schemeLabel(k, S) {
 
 function onWorker(e) {
   const m = e.data;
-  if (m.type === 'encoded') { cachePut(m.key, m.blob); return; }
+  if (m.type === 'encoded') { cachePut(m.key, { blob: m.blob, meta: m.meta }); return; }
   if (!cur || m.id !== cur.id) return; // a cancelled job
   if (m.type === 'progress') {
     if (!cur.mesh) setProgress(m.loaded, m.total || cur.bytes);
@@ -663,7 +784,7 @@ function onWorker(e) {
       attr.array = arr; // same length: the GPU buffer is refilled, then the array is dropped again
       attr.needsUpdate = true;
     }
-    setGroups(geo, m.opaque, geo.index.count);
+    setGroups(geo, m.groups);
     cur.k = m.k;
     schemeLabel(m.k, cur.S);
     requestRender();
@@ -672,10 +793,9 @@ function onWorker(e) {
 
 function dropArray() { this.array = null; } // after upload, only the GPU copy remains
 
-function setGroups(geo, opaque, total) {
+function setGroups(geo, groups) { // [start, count, material]: base opaque / clear, then figure opaque / clear
   geo.clearGroups();
-  geo.addGroup(0, opaque, 0);
-  if (total > opaque) geo.addGroup(opaque, total - opaque, 1);
+  for (const [s, n, m] of groups) geo.addGroup(s, n, m);
 }
 
 function build(d) {
@@ -687,30 +807,29 @@ function build(d) {
   geo.setAttribute('col', attr(d.col, 3, true));
   geo.setAttribute('props', attr(d.props, 4, true));
   geo.setIndex(attr(d.idx, 1));
-  setGroups(geo, d.opaque, d.nt * 3);
+  setGroups(geo, d.groups);
   const mesh = new T.Mesh(geo, [matOpaque, matClear]);
   mesh.frustumCulled = false;
   me.mesh = mesh;
-  me.size = d.size;
-  me.target = new T.Vector3(0, 0, d.size[2] * 0.47);
+  me.nb = d.nb;
+  me.meta = d.meta;
+  me.meta.size = d.size;
   scene3.add(mesh);
   resize();
-  const [c, r] = impFrame();
-  frameCamera(camera, d.size, c, r, ang.zoom);
-  controls.target.copy(me.target);
+  if (!me.imp) frameCamera(d.size); // (a cached impostor shown first already set the camera; it stays)
   performance.mark('model-built');
   loadingEl.classList.remove('corner');
   loadingEl.hidden = mode === '3d';
   setBar(vbar, mode === '3d' ? 1 : 0);
   if (mode === 'imp') loadTxt.textContent = 'Baking views…';
-  // reveal: triangles appear in the file's order (bottom to top bands), dissolving in, over a cached atlas if one
-  // is shown (the camera matches its frame, so nothing jumps); then 3D mode hands over to OrbitControls and impostor
-  // mode bakes the atlas and frees the mesh
+  if (mode === '3d') freeImp(me); // the mesh replaces a cached impostor
+  controls.enabled = true;
+  canvas.classList.add('live');
+  // reveal: triangles appear in the file's order (the base, then the figure bottom to top), dissolving in; then 3D
+  // mode is done and impostor mode bakes the atlas and frees the mesh
   const t0 = performance.now(), dur = 900, n = d.nt * 3;
   geo.setDrawRange(0, 0);
   matOpaque.uniforms.uFade.value = 0.15;
-  me.revealed = true;
-  view.classList.remove('gl-off');
   anim = () => {
     if (cur !== me) return false;
     const f = Math.min(1, (performance.now() - t0) / dur);
@@ -721,51 +840,35 @@ function build(d) {
     geo.setDrawRange(0, Infinity);
     matOpaque.uniforms.uFade.value = 1;
     anim = null;
-    if (mode === '3d') {
-      if (me.atlas) { // fade the cached atlas out under the mesh, then free it
-        const a = me.atlas;
-        me.atlas = null;
-        view.classList.remove('imp-on');
-        setTimeout(() => { if (a.close) a.close(); if (cur === me && !me.atlas) freeAtlas(me); }, 400);
-      }
-      canvas.classList.add('live');
-      controls.enabled = true;
+    if (mode === '3d') { preloadNext(); return false; }
+    bake(me).then((ok) => {
+      if (!ok || cur !== me) return;
+      worker.postMessage({ type: 'abort', id: me.id, drop: true }); // (its palette copy too)
+      freeMesh(me); // only the atlas is held now
+      loadingEl.hidden = true;
+      setBar(vbar, 1);
+      requestRender();
       preloadNext();
-    } else {
-      bake(me).then((ok) => {
-        if (!ok || cur !== me) return;
-        worker.postMessage({ type: 'abort', id: me.id, drop: true }); // (its palette copy too)
-        freeMesh(me); // only the atlas is held now
-        loadingEl.hidden = true;
-        setBar(vbar, 1);
-        drawView();
-        preloadNext();
-      });
-    }
+    });
     return false;
   };
   requestRender();
 }
 
-// the impostor frame's camera (column c, row r of the atlas) for the centred model, dist / zoom
-function frameCamera(cam, size, c, r, zoom) {
+function frameCamera(size) { // the start view: front, a little right, above; the model fills the centred square
   const [sx, sy, sz] = size;
-  const I = index.imp;
   const target = new T.Vector3(0, 0, sz * 0.47);
   const rxy = 0.5 * Math.hypot(sx, sy);
-  const t = Math.tan(I.fov * Math.PI / 360);
+  const t = Math.tan(15 * Math.PI / 180);
   const fit = Math.max(0.5 * sz * 1.08 / t, rxy * 1.05 / t) + 0.6 * rxy;
-  const y = (I.yaw0 + c * 360 / I.yaws) * Math.PI / 180, e = I.elevs[r] * Math.PI / 180;
-  const dir = new T.Vector3(Math.cos(e) * Math.sin(y), -Math.cos(e) * Math.cos(y), Math.sin(e));
-  const dist = fit / zoom;
-  cam.position.copy(target).addScaledVector(dir, dist);
-  cam.near = dist / 50; cam.far = dist * 20;
-  cam.lookAt(target);
-  cam.updateProjectionMatrix();
-  if (cam === camera && controls) {
-    controls.minDistance = fit * 0.12;
-    controls.maxDistance = fit * 4;
-  }
+  const y = YAW0 * Math.PI / 180, e = ELEV0 * Math.PI / 180;
+  camera.position.set(Math.cos(e) * Math.sin(y), -Math.cos(e) * Math.cos(y), Math.sin(e)).multiplyScalar(fit).add(target);
+  camera.near = fit / 50; camera.far = fit * 20;
+  camera.updateProjectionMatrix();
+  controls.target.copy(target);
+  controls.minDistance = fit * 0.12;
+  controls.maxDistance = fit * 4;
+  controls.update();
 }
 
 function preloadNext() { // warm the HTTP cache for the next model's mesh (bytes only; nothing kept in memory)
@@ -781,7 +884,7 @@ function cycleScheme() {
   scheme = (Math.min(scheme, cur.S - 1) + 1) % cur.S;
   sessionStorage.setItem('scheme', scheme);
   if (mode === '3d' && cur.mesh) worker.postMessage({ type: 'paint', id: cur.id, k: scheme });
-  else openModel(cur.ci, cur.mi, true); // impostor: that scheme's atlas (cached or baked)
+  else openModel(cur.ci, cur.mi, true); // impostor: that scheme's atlas (cached or baked), as viewer.py's c key
 }
 
 function toggleMode() {

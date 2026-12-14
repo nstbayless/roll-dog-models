@@ -1,6 +1,6 @@
 // Loader (module worker): nothing heavy runs on the page's main thread.
 //   mesh: fetch with byte progress, inflate, meshopt-decode, dequantise, normals, paint for a colour scheme
-//   encode: a baked impostor atlas (ImageBitmap) to a WebP blob for the page's cache
+//   encode: a baked impostor atlas (premultiplied pixels, GL row order) to a WebP blob for the page's cache
 //   paint: repaint the current mesh in another scheme (the worker keeps its palette data, the page keeps nothing)
 // Jobs of one kind replace each other; "abort" cancels a fetch and drops its buffers.
 let meshoptReady = null;
@@ -30,11 +30,16 @@ self.onmessage = (e) => {
     held = null;
     loadMesh(m);
   } else if (m.type === 'encode') { // a baked atlas -> WebP blob for the cache, off the page's thread
-    const oc = new OffscreenCanvas(m.bmp.width, m.bmp.height);
-    oc.getContext('2d').drawImage(m.bmp, 0, 0);
-    m.bmp.close();
+    if (typeof OffscreenCanvas === 'undefined') return;
+    const px = new Uint8ClampedArray(m.buf);
+    for (let i = 3; i < px.length; i += 4) { // stored straight (WebP), loaded back premultiplied
+      const a = px[i];
+      if (a && a < 255) { const s = 255 / a; px[i - 3] *= s; px[i - 2] *= s; px[i - 1] *= s; }
+    }
+    const oc = new OffscreenCanvas(m.w, m.h);
+    oc.getContext('2d').putImageData(new ImageData(px, m.w, m.h), 0, 0); // (rows stay bottom-up: GL's order)
     oc.convertToBlob({ type: 'image/webp', quality: 0.9 })
-      .then((blob) => self.postMessage({ type: 'encoded', key: m.key, blob }), () => {})
+      .then((blob) => self.postMessage({ type: 'encoded', key: m.key, blob, meta: m.meta }), () => {})
       .finally(() => { oc.width = oc.height = 0; });
   } else if (m.type === 'paint') {
     if (!held || held.id !== m.id) return;
@@ -89,8 +94,9 @@ async function loadMesh({ id, url, size, k, mats: matTable }) {
     d.table = matTable;
     held = d;
     const p = paint(d, k < d.S ? k : 0);
-    const msg = { type: 'mesh', id, nv: d.nv, nt: d.nt, S: d.S, size: d.size, pos: d.pos, nrm: d.nrm, k: p.k,
-      col: p.col, props: p.props, idx: p.idx, opaque: p.opaque, idx32: p.idx instanceof Uint32Array };
+    const msg = { type: 'mesh', id, nv: d.nv, nt: d.nt, nb: d.nb, S: d.S, size: d.size, pos: d.pos, nrm: d.nrm,
+      k: p.k, col: p.col, props: p.props, idx: p.idx, groups: p.groups, idx32: p.idx instanceof Uint32Array,
+      meta: impMeta(d) };
     d.pos = d.nrm = null; // handed over: only the palette data stays here, for repaints
     self.postMessage(msg, [msg.pos.buffer, msg.nrm.buffer, p.col.buffer, p.props.buffer, p.idx.buffer]);
   } catch (err) {
@@ -108,6 +114,7 @@ function parse(raw, dec) {
   const head = JSON.parse(new TextDecoder().decode(raw.subarray(8, 8 + hl)));
   let o = 8 + hl;
   const { nv, nt, K, S, lo, hi, step } = head;
+  const nb = head.nb || 0; // base triangles, first
   const pal = raw.slice(o, o + K * S * 4);
   o += K * S * 4;
   const vb = new Uint8Array(nv * 8);
@@ -145,13 +152,16 @@ function parse(raw, dec) {
     nrm[i] /= l; nrm[i + 1] /= l; nrm[i + 2] /= l;
   }
   const size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-  return { nv, nt, K, S, mats: head.mats, size, pos, nrm, pidx, index, pal };
+  // where the model's own frame (impostors.py's: base centre at x = y = 0, base top at z = 3) sits in this one
+  const off = [-cx, -cy, -lo[2]];
+  return { nv, nt, nb, K, S, mats: head.mats, size, pos, nrm, pidx, index, pal, off };
 }
 
-// colours + material terms (ambient, diffuse, specular, power/128 as bytes) for scheme k; triangles whose corners
-// are mostly clear go last (drawn translucent), the rest keep the file's bottom-to-top order
+// colours + material terms (ambient, diffuse, specular, power/128 as bytes) for scheme k. Base triangles stay before
+// the figure's; within each, triangles whose corners are mostly clear go last (drawn translucent), the rest keep the
+// file's bottom-to-top order. groups: [start, count, material (0 opaque, 1 clear)] in index units.
 function paint(d, k) {
-  const { nv, nt, pidx, pal, S, mats, index: ix, table } = d;
+  const { nv, nt, nb, pidx, pal, S, mats, index: ix, table } = d;
   const col = new Uint8Array(nv * 3), props = new Uint8Array(nv * 4);
   const lut = mats.map((n) => table[n] || table.matte);
   const clearId = mats.indexOf('clear');
@@ -165,17 +175,91 @@ function paint(d, k) {
     isClear[i] = mt === clearId ? 1 : 0;
   }
   const idx = new ix.constructor(nt * 3);
+  const groups = [];
   let a = 0;
-  let nClear = 0;
-  for (let t = 0; t < nt * 3; t += 3) {
-    if (isClear[ix[t]] + isClear[ix[t + 1]] + isClear[ix[t + 2]] >= 2) { nClear++; continue; }
-    idx[a++] = ix[t]; idx[a++] = ix[t + 1]; idx[a++] = ix[t + 2];
-  }
-  const opaque = a;
-  if (nClear) {
-    for (let t = 0; t < nt * 3; t += 3) {
-      if (isClear[ix[t]] + isClear[ix[t + 1]] + isClear[ix[t + 2]] >= 2) { idx[a++] = ix[t]; idx[a++] = ix[t + 1]; idx[a++] = ix[t + 2]; }
+  for (const [t0, t1] of [[0, nb * 3], [nb * 3, nt * 3]]) {
+    for (const clear of [0, 1]) {
+      const s = a;
+      for (let t = t0; t < t1; t += 3) {
+        if ((isClear[ix[t]] + isClear[ix[t + 1]] + isClear[ix[t + 2]] >= 2 ? 1 : 0) !== clear) continue;
+        idx[a++] = ix[t]; idx[a++] = ix[t + 1]; idx[a++] = ix[t + 2];
+      }
+      if (a > s) groups.push([s, a - s, clear]);
     }
   }
-  return { k, col, props, idx, opaque };
+  return { k, col, props, idx, groups };
+}
+
+// ---------------------------------------------------------------- impostor layout (tools/minis/impostors.py)
+const COLS = 16, ELEV_34 = 45, BASE_TOP = 3;
+const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+function viewDir(az, el) { // model -> camera; azimuth 0 looks at the front, from -Y
+  const a = az * Math.PI / 180, e = el * Math.PI / 180;
+  return [Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)];
+}
+function screenAxes(v, up) { // VTK's screen right / up for a camera at +v looking back along -v
+  const r = unit(cross([-v[0], -v[1], -v[2]], up));
+  return [r, unit(cross(v, r))];
+}
+
+// impostors.make()'s meta, in this mesh's frame: views (row, col, kind, dir, right, up, anchor_px, below), the
+// shared centre C and half-extent S of the figure views, the anchor (centre of the base top), and the base planes
+function impMeta(d) {
+  const { pos, index: ix, nv, nt, nb, off } = d;
+  const fig = new Uint8Array(nv), bas = new Uint8Array(nv);
+  for (let t = 0; t < nb * 3; t++) bas[ix[t]] = 1;
+  for (let t = nb * 3; t < nt * 3; t++) fig[ix[t]] = 1;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < nv; i++) {
+    if (!fig[i]) continue;
+    for (let c = 0; c < 3; c++) { const x = pos[3 * i + c]; if (x < lo[c]) lo[c] = x; if (x > hi[c]) hi[c] = x; }
+  }
+  const C = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  let r2 = 0;
+  for (let i = 0; i < nv; i++) {
+    if (!fig[i]) continue;
+    const x = pos[3 * i] - C[0], y = pos[3 * i + 1] - C[1], z = pos[3 * i + 2] - C[2];
+    r2 = Math.max(r2, x * x + y * y + z * z);
+  }
+  const S = Math.sqrt(r2) * 1.03;
+  const hasBase = nb > 0;
+  const A = [off[0], off[1], hasBase ? BASE_TOP + off[2] : lo[2]];
+  const views = [];
+  const add = (row, col, kind, v, [r, u]) => {
+    let m = Infinity;
+    for (let i = 0; i < nv; i++) {
+      if (!fig[i]) continue;
+      const p = (pos[3 * i] - A[0]) * u[0] + (pos[3 * i + 1] - A[1]) * u[1] + (pos[3 * i + 2] - A[2]) * u[2];
+      if (p < m) m = p;
+    }
+    const AC = sub(A, C);
+    views.push({ row, col, kind, dir: v, right: r, up: u, anchor_px: [dot(AC, r), dot(AC, u)], below: Math.max(0, -m) });
+  };
+  [['side', 0], ['34', ELEV_34]].forEach(([kind, el], row) => {
+    for (let col = 0; col < COLS; col++) {
+      const v = viewDir(col * 360 / COLS, el);
+      add(row, col, kind, v, screenAxes(v, [0, 0, 1]));
+    }
+  });
+  add(2, 0, 'top', [0, 0, 1], screenAxes([0, 0, 1], [0, 1, 0])); // model front (-Y) at the bottom of the picture
+  let base = null;
+  if (hasBase) {
+    let sb = 0, bot = Infinity;
+    for (let i = 0; i < nv; i++) {
+      if (!bas[i]) continue;
+      sb = Math.max(sb, Math.hypot(pos[3 * i] - off[0], pos[3 * i + 1] - off[1]));
+      bot = Math.min(bot, pos[3 * i + 2]);
+    }
+    const top = BASE_TOP + off[2];
+    const plane = (col, v, z) => {
+      const [r, u] = screenAxes(v, [0, 1, 0]);
+      return { row: 2, col, center: [off[0], off[1], z], right: r, up: u, facing: v };
+    };
+    base = { half: sb * 1.02, shot: [off[0], off[1], (top + bot) / 2], top: plane(1, [0, 0, 1], top),
+      bottom: plane(2, [0, 0, -1], bot) };
+  }
+  return { center: C, anchor: A, half: S, views, base };
 }

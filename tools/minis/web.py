@@ -12,13 +12,14 @@ at the repo root, generated and untracked; every path relative, so it works from
     lib/three.min.js                         three.js classes the app uses + OrbitControls, bundled (vendor())
     lib/meshopt_decoder.mjs                  meshoptimizer's decoder (wasm inside), used by the worker
     lib/inflate.mjs                          fflate's inflate, for browsers without DecompressionStream
-    index.json                               categories in the Python viewer's order, names, mesh sizes + hashes, impostor layout
+    index.json                               categories in the Python viewer's order, names, mesh sizes + hashes
     m/<name>.bin                             the mesh (format below)
     t/<name>.webp                            200 px 3/4 front thumbnail, rendered and lit like the previews
     .nojekyll                                (GitHub Pages: serve files as they are)
 
-Categories follow viewer.py exactly (registry(), load_categories(), category(), the army-first rank), minus the
-halo models and category. The top level is split into "Armies" and the themed categories.
+Categories follow viewer.py exactly (registry(), load_categories(), category(), the faction-first rank, each faction's
+models by section: fodder, role, vehicle, then unsorted, from faction_sections.json), minus the halo models and
+category. The top level is split into "Factions" and the themed categories.
 
 Mesh: the whole slim display .ply (export_mesh(): slim.py keeps triangles wherever shape or paint changes faster than
 its 0.01 mm TAU, so it is the visually lossless mesh), positions quantised to <= STEP_MM, reduced only if over its
@@ -83,8 +84,12 @@ def catalogue():
         if n in SKIP or c in SKIP_CATS:
             continue
         cats.setdefault(c, []).append(n)
+    secs = viewer.load_sections(ROOT)
+    for c, ns in cats.items():
+        if c.endswith("(faction)"):  # fodder, role, vehicle, unsorted; stable, so name order within each
+            ns.sort(key=lambda n: viewer.section_rank(n, secs))
     rank = {}
-    for c in sorted(set(viewer.ARMY.values()) | {c for c in order if c.endswith("(army)")}) + order:
+    for c in sorted(set(viewer.FACTION.values()) | {c for c in order if c.endswith("(faction)")}) + order:
         rank.setdefault(c, len(rank))
     return sorted(cats.items(), key=lambda kv: (rank.get(kv[0], len(rank)), kv[0]))
 
@@ -194,20 +199,60 @@ def simplify(V, F, rgb, mat, tris):
     return used, remap[Fi], float(err[0])
 
 
-def encode(V, F, pidx, pal, bands=BANDS, bits=12):
+BASE_TOP = 3.0  # (impostors.py) the base's top surface, z in the model's frame
+
+
+def base_mask(name, V, F):
+    """Per triangle: does it belong to the base (True) or to the figure? Split as impostors._split() splits a model
+    for its impostor: by the <name>_figure / _base parts where built (each triangle goes to the part it lies on: the
+    nearer one), else, for a model standing on a base (lowest point 1 < z < 2), cut at the base top, the figure
+    keeping only connected pieces that reach well above it."""
+    from materials import read_ply
+    cen = V[F].mean(1)
+    fig, bas = ROOT / f"{name}_figure.ply", ROOT / f"{name}_base.ply"
+    if fig.exists():
+        if not bas.exists():
+            return np.zeros(len(F), bool)
+
+        def dist(part):  # to the part's surface (its vertices alone can be far apart: a base's flat planks)
+            _, q = read_ply(str(part)).find_closest_cell(cen, return_closest_point=True)
+            return np.linalg.norm(q - cen, axis=1)
+        return dist(bas) < dist(fig)
+    if not 1.0 < float(V[:, 2].min()) < 2.0:  # no base (vehicles stand at z=0)
+        return np.zeros(len(F), bool)
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    above = cen[:, 2] > BASE_TOP + 0.45
+    sub = F[above]
+    e = np.concatenate([sub[:, [0, 1]], sub[:, [1, 2]]])
+    _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(V), len(V))),
+                                  directed=False)
+    reach = np.full(lab.max() + 1, -np.inf)
+    np.maximum.at(reach, lab[sub[:, 0]], V[sub].max(1)[:, 2])
+    figure = np.zeros(len(F), bool)
+    figure[np.flatnonzero(above)] = reach[lab[sub[:, 0]]] > BASE_TOP + 3.0
+    return ~figure
+
+
+def encode(V, F, pidx, pal, bands=BANDS, bits=12, base=None):
     """The .bin body (before deflate) for a reduced mesh: one vertex buffer and one index buffer, meshopt-encoded.
-    Triangles run in the vertex cache optimiser's order within `bands` horizontal bands, bottom to top, so the app's
-    growing draw range builds the model up from its base (bands=1: the optimiser's own order); vertices in
-    first-use order."""
+    The base's triangles (base: per-triangle mask, base_mask()) come first, as header nb, so the app can draw figure
+    and base apart (its impostor views, as impostors.py's); then the figure's, in the vertex cache optimiser's order
+    within `bands` horizontal bands, bottom to top, so the app's growing draw range builds the model up from its base
+    (bands=1: the optimiser's own order); vertices in first-use order."""
     import meshoptimizer as mo
     mo.encode_vertex_version(1)
     lo, hi = V.min(0), V.max(0)
     step = float(max((hi - lo).max(), 1e-6) / (2 ** bits - 1))
     q = np.clip(np.round((V - lo) / step), 0, 2 ** bits - 1).astype(np.uint16)
-    nb = max(1, min(bands, len(F) // 400))
+    base = np.zeros(len(F), bool) if base is None else base
+    nbands = max(1, min(bands, len(F) // 400))
     cz = V[F].mean(1)[:, 2]
     runs = []
-    for p in np.array_split(np.argsort(cz, kind="stable"), nb):
+    fig = np.flatnonzero(~base)
+    parts = ([np.flatnonzero(base)] if base.any() else []) + \
+        [fig[p] for p in np.array_split(np.argsort(cz[fig], kind="stable"), nbands)]
+    for p in parts:
         idx = np.ascontiguousarray(F[p].ravel(), np.uint32)
         dst = np.zeros_like(idx)
         mo.optimize_vertex_cache(dst, idx, len(idx), len(V))
@@ -226,7 +271,7 @@ def encode(V, F, pidx, pal, bands=BANDS, bits=12):
     from materials import NAMES
     head = dict(nv=int(len(verts)), nt=int(len(F)), lo=[round(float(x), 5) for x in lo],
                 hi=[round(float(x), 5) for x in hi], step=step, S=int(pal.shape[1]), K=int(len(pal)), mats=NAMES,
-                vb=len(vbe), ib=len(ibe))
+                vb=len(vbe), ib=len(ibe), nb=int(base.sum()))
     hj = json.dumps(head, separators=(",", ":")).encode()
     return b"MW1\n" + struct.pack("<I", len(hj)) + hj + pal.tobytes() + bytes(vbe) + bytes(ibe)
 
@@ -258,7 +303,7 @@ def export_mesh(name, out, verbose=True):
 
     def size(tris):
         used, f, e = simplify(V, F, rgb, mat, tris)
-        return pack(encode(V[used], f, pidx[used], pal, bits=bits)), len(f), e
+        return pack(encode(V[used], f, pidx[used], pal, bits=bits, base=base_mask(name, V[used], f))), len(f), e
 
     blob, nt, err = size(len(F))
     if len(blob) > cap:  # (rare) reduce to the ceiling
@@ -277,7 +322,8 @@ def export_mesh(name, out, verbose=True):
     tmp.write_bytes(blob)
     os.replace(tmp, path)
     st = dict(name=name, slim=len(F), tris=nt, bytes=len(blob), cap=cap, big=big, bits=bits,
-              step=round(extent / (2 ** bits - 1), 5), err=round(err, 5), K=len(pal), S=pal.shape[1])
+              step=round(extent / (2 ** bits - 1), 5), err=round(err, 5), K=len(pal), S=pal.shape[1],
+              nb=mesh_info(path)[2])
     if verbose:
         print(f"  {name}: {len(F):,} -> {nt:,} tris, {len(blob) / 1000:.1f} KB (cap {cap // 1000} KB), {bits} bits, "
               f"K={len(pal)}, {time.perf_counter() - t0:.1f}s", flush=True)
@@ -333,25 +379,22 @@ def export_thumb(name, out, quality=85):
 
 
 # ---------------------------------------------------------------- impostors
-# Made by the browser, not here: once a model's mesh is decoded, the app renders a turntable of views into one atlas
-# (frame f = row * YAWS + column, yaw steps of 360/YAWS degrees from the start view, one row per elevation in ELEVS,
-# at (f % ATLAS_COLS, f // ATLAS_COLS)) with the 3D view's own shader and lights, keeps it in IndexedDB (keyed by the
-# mesh file's hash) and swaps frames while dragging. The site carries no impostor bytes; only the layout is given here.
-YAWS = 24  # 15 degree steps: neighbouring frames still overlap well while dragging
-YAW0 = float(np.degrees(np.arctan2(0.5, 1.0)))  # the start view (0.5, -1, 0.35): front, a little right, above
-ELEVS = (float(np.degrees(np.arctan2(0.35, np.hypot(0.5, 1.0)))), 45.0)  # the first row is the start view
-ATLAS_COLS = 8  # frames per atlas row
-FOV = 30.0  # vertical field of view of the view's centred square (the app's frameCamera)
+# Made by the browser, not here: once a model's mesh is decoded, the app renders impostors.py's atlas from it (the same
+# 16 x 3 orthographic views of the figure without its base, then the base from above and below, with the 3D view's
+# shader and lights), keeps it in IndexedDB (keyed by the mesh file's hash and the colour scheme) and draws it as the
+# desktop viewer's impostor mode does (impostor_quad / base_quads / pick, cross-fading elevation rows). The site
+# carries no impostor bytes; the mesh files carry the figure / base split (encode(): base triangles first, nb).
 
 
 def mesh_info(path):
-    """(short content hash, scheme count) of a written mesh file (its header sits at the start of the stream)."""
+    """(short content hash, scheme count, base triangles) of a written mesh file (its header sits at the start of
+    the stream)."""
     import hashlib
     data = path.read_bytes()
     head = zlib.decompressobj(-15).decompress(data[:65536], 65536)
     n = struct.unpack("<I", head[4:8])[0]
     hdr = json.loads(head[8:8 + n])
-    return hashlib.sha1(data).hexdigest()[:12], hdr["S"]
+    return hashlib.sha1(data).hexdigest()[:12], hdr["S"], hdr.get("nb", 0)
 
 
 # ---------------------------------------------------------------- site
@@ -360,12 +403,25 @@ def write_index(out, cats):
     for _, names in cats:
         for n in names:
             p = Path(out) / "m" / f"{n}.bin"
-            sizes[n] = [p.stat().st_size, *mesh_info(p)] if p.exists() else [0, "", 1]
-    sections = [dict(title="Armies", cats=[c for c, _ in cats if c.endswith("(army)")]),
-                dict(title="Themes", cats=[c for c, _ in cats if not c.endswith("(army)")])]
-    imp = dict(yaws=YAWS, yaw0=round(YAW0, 4), elevs=[round(e, 4) for e in ELEVS], cols=ATLAS_COLS, fov=FOV)
-    data = dict(sections=sections, imp=imp,
-                cats=[dict(name=c, models=[[n, label(n)] + sizes[n] for n in names]) for c, names in cats])
+            sizes[n] = [p.stat().st_size, *mesh_info(p)[:2]] if p.exists() else [0, "", 1]
+    import viewer
+    secs = viewer.load_sections(ROOT)
+
+    def runs(names):  # a faction's sections, in its (section-sorted) order: [[section, count]]
+        out = []
+        for n in names:
+            s = viewer.section(n, secs)
+            if out and out[-1][0] == s:
+                out[-1][1] += 1
+            else:
+                out.append([s, 1])
+        return out
+
+    sections = [dict(title="Factions", cats=[c for c, _ in cats if c.endswith("(faction)")]),
+                dict(title="Themes", cats=[c for c, _ in cats if not c.endswith("(faction)")])]
+    data = dict(sections=sections,
+                cats=[dict(name=c, models=[[n, label(n)] + sizes[n] for n in names],
+                           **({"sections": runs(names)} if c.endswith("(faction)") else {})) for c, names in cats])
     (Path(out) / "index.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False))
     (Path(out) / ".nojekyll").write_text("")  # GitHub Pages: serve the files as they are
 
@@ -393,7 +449,7 @@ def vendor(out, js_dir):
         subprocess.run(["npm", "install", "--no-audit", "--no-fund"] + [f"{k}@{v}" for k, v in VENDOR.items()],
                        cwd=js, check=True)
     (js / "three-entry.js").write_text(
-        "export { WebGLRenderer, WebGLRenderTarget, Scene, PerspectiveCamera, BufferGeometry, BufferAttribute, ShaderMaterial, Mesh, "
+        "export { WebGLRenderer, WebGLRenderTarget, Texture, OrthographicCamera, NoBlending, LinearFilter, Scene, PerspectiveCamera, BufferGeometry, BufferAttribute, ShaderMaterial, Mesh, "
         "Vector3, DoubleSide, LinearSRGBColorSpace } from 'three';\n"
         "export { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';\n")
     (js / "inflate-entry.js").write_text("export { inflateSync } from 'fflate';\n")

@@ -29,6 +29,7 @@ a { color: inherit; text-decoration: none; }
 
 #page { padding: 10px 12px 40px; max-width: 1400px; margin: 0 auto; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 18px 4px 8px; }
+h2 em { font-style: normal; opacity: .6; margin-left: 4px; }
 .cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
 .cat { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 6px 12px 6px 6px; border-radius: 12px;
   background: var(--panel); border: 1px solid var(--line); }
@@ -69,9 +70,8 @@ body.viewing #search { display: none; }
   pointer-events: none; }
 #gl.live { pointer-events: auto; }
 #view { touch-action: none; }
-#imp { position: absolute; opacity: 0; transition: opacity .3s; pointer-events: none; transform-origin: 50% 50%; }
-#view.imp-on #imp { opacity: 1; }
-#view.gl-off #gl { visibility: hidden; }
+#imp { position: absolute; display: none; pointer-events: none; } /* the thumbnail, without WebGL 2 */
+#view.thumb-on #imp { display: block; }
 #loading.corner { top: 64px; transform: translateX(-50%); }
 #vbar { position: absolute; left: 0; right: 0; top: 0; z-index: 12; height: 4px; }
 #loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px;
