@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#23252c">
+<title>Minis</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header id="top">
+  <nav id="crumbs" aria-label="breadcrumb"></nav>
+  <input id="search" type="search" placeholder="Search models" autocomplete="off" spellcheck="false" aria-label="Search models">
+  <div id="bar" class="bar"><i></i></div>
+</header>
+<main id="page"></main>
+<section id="view" hidden>
+  <canvas id="imp"></canvas>
+  <canvas id="gl"></canvas>
+  <div id="vbar" class="bar"><i></i></div>
+  <div id="loading" hidden><span id="loadtxt">Loading</span></div>
+  <div id="msg" hidden></div>
+  <div id="controls">
+    <button id="prev" class="nav" aria-label="Previous model" title="Previous (Left)">&#8249;</button>
+    <div id="info"><b id="vname"></b><small id="vsub"></small></div>
+    <button id="mode" title="3D mesh or pre-rendered views (v)"><small>view</small>3D</button>
+    <button id="scheme" title="Colour scheme (c)"><small>colours</small>original</button>
+    <button id="next" class="nav" aria-label="Next model" title="Next (Right)">&#8250;</button>
+  </div>
+</section>
+<noscript>This viewer needs JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
